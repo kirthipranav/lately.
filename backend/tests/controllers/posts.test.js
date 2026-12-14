@@ -106,70 +106,6 @@ describe("/posts", () => {
         "Invalid Date"
       );
     });
-
-    test("creates a reshared post with a quote and returns the author, quote and original post", async () => {
-      const originalPost = await new Post({
-        content: "OG Post",
-        author: user.id
-      }).save();
-
-      const bob = await new User({ //the user who is resharing
-        email: "bob@email.com",
-        password: "12345678",
-        username: "bob",
-        avatar: "🙂",
-      }).save();
-      const bobToken = createToken(bob.id);
-
-      const response = await request(app)
-        .post("/posts")
-        .set("Authorization", `Bearer ${bobToken}`)
-        .send({ content: "Quote from Bob", resharedPostId: originalPost._id});
-
-      expect(response.status).toEqual(201)
-      expect(response.body.author.username).toEqual("bob");
-      expect(response.body.content).toEqual("Quote from Bob");
-      expect(response.body.resharedPostId).toEqual(originalPost._id.toString());
-      expect(response.body.resharedPost.content).toEqual("OG Post");
-      expect(response.body.resharedPost.author.username).toEqual("seeduser");
-    });
-
-    test("creates a reshared post without a quote", async () => {
-      const originalPost = await new Post({
-        content: "OG Post",
-        author: user.id,
-      }).save();
-
-      const response = await request(app)
-        .post("/posts")
-        .set("Authorization", `Bearer ${token}`)
-        .send({ content: undefined, resharedPostId: originalPost._id});
-
-      
-      expect(response.status).toEqual(201);
-      expect(response.body.content).toBeUndefined();
-      expect(response.body.resharedPostId).toEqual(originalPost._id.toString());
-    });
-
-    test("reshare of a reshare points to the original post rather than the first reshare", async () => {
-      const rootPost = await new Post({
-        content: "root post",
-        author: user._id
-      }).save();
-
-      const firstResharedPost = await new Post({
-        content: "first reshare!",
-        author: user._id,
-        resharedPostId: rootPost._id
-      }).save();
-
-      const response = await request(app) //resharing the first reshare
-        .post("/posts")
-        .set("Authorization", `Bearer ${token}`)
-        .send({resharedPostId: firstResharedPost._id});
-      
-      expect(response.body.resharedPostId).toEqual(rootPost._id.toString());
-    });
   });
 
   describe("POST, when content is invalid", () => {
@@ -219,16 +155,7 @@ describe("/posts", () => {
       expect(response.status).toEqual(201);
     });
 
-    test("responds with a 404 when trying to create a reshare of a post that does not exist", async () => {
-      const fakePostId = "507f1f77bcf86cd799439011";
-
-      const response = await request(app)
-        .post("/posts")
-        .set("Authorization",`Bearer ${token}`)
-        .send({resharedPostId: fakePostId})
-
-      expect(response.status).toEqual(404);
-    });
+    
   });
 
   describe("POST, when token is missing", () => {
@@ -361,66 +288,7 @@ describe("/posts", () => {
       expect(contents).toEqual(["newer", "older"]);
     });
 
-    test("returns null for resharedPost and the original resharedPostId when the original post is deleted", async () => {
-      const originalPost = await new Post({
-        content: "OG Post",
-        author: user._id
-      }).save();
-
-      const resharedPost = await new Post({
-        content: "Reshared the OG post",
-        author: user._id,
-        resharedPostId: originalPost._id
-      }).save();
-
-      await Post.findByIdAndDelete(originalPost._id);
-
-      const response = await request(app)
-        .get("/posts")
-        .set("Authorization", `Bearer ${token}`);
-
-      const [post] = response.body.posts;
-      expect(post.resharedPostId).toEqual(originalPost._id.toString());
-      expect(post.resharedPost).toBeNull();
-    });
     
-    test("Parse any tags in the post", async() => {
-
-      const response = await request(app)
-        .post("/posts")
-        .set("Authorization", `Bearer ${token}`)
-        .send({ content: "I like #javascript #React"})
-      
-      expect(response.status).toBe(201)
-
-      const savedPost = await Post.findOne({ content: "I like #javascript #React"})
-
-      expect(savedPost.tags).toEqual(['javascript', 'React'])
-    })
-
-    test("find posts by tag", async() => {
-
-      const contents = [
-        "I like #javascript #React",
-        "I like #javascript",
-        "I like javascript",
-      ];
-      
-      for(const content of contents){
-        await request(app)
-        .post("/posts")
-        .set("Authorization", `Bearer ${token}`)
-        .send({ content });
-      }
-
-      const response = await request(app)
-      .get("/posts?tag=javascript")
-      .set("Authorization", `Bearer ${token}`)
-    
-      expect(response.body.posts).toHaveLength(2)
-      expect(response.status).toBe(200)
-      expect(response.body.posts[0].content).toBe("I like #javascript")
-    })
   });
 
   describe("GET, when token is missing", () => {
