@@ -3,7 +3,6 @@ const { generateToken } = require("../lib/token");
 const Post = require("../models/post");
 const fs = require("fs");
 const path = require("path");
-const { withReactions } = require("../lib/postReactions");
 const Follow = require("../models/follow");
 
 async function create(req, res) {
@@ -97,17 +96,13 @@ async function getPosts(req, res) {
         path: "comments",
         populate: { path: "author", select: "username displayName avatar avatarUrl" },
       })
-      .populate({
-        path: "resharedPost",
-        populate: { path: "author", select: "username displayName avatar avatarUrl" },
-      })
+  
       .lean();
 
-    const postsWithReactions = await withReactions(posts, req.user_id);
 
     const newToken = generateToken(req.user_id);
     res.status(200).json({
-      posts: postsWithReactions,
+      posts: posts,
       token: newToken,
       user_id: req.user_id,
     });

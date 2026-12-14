@@ -4,8 +4,6 @@ const app = require("../../app");
 const User = require("../../models/user");
 const Post = require("../../models/post");
 const Comment = require("../../models/comment");
-const Like = require("../../models/likeButton")
-const Dislike = require("../../models/dislikeButton")
 const fs = require("fs");
 const path = require("path");
 const Follow = require("../../models/follow");
@@ -939,15 +937,14 @@ describe("/users", () => {
       expect(fs.existsSync(filePath)).toBe(true);
     });
   });
-    describe("GET /users/:username/posts with reactions and reshares", () => {
+    describe("GET /users/:username/posts", () => {
     let alice;
     let bob;
     let token;
 
     beforeEach(async () => {
       await Post.deleteMany({});
-      await Like.deleteMany({});
-      await Dislike.deleteMany({});
+      
 
       alice = await new User({
         email: "alice-react@email.com",
@@ -971,8 +968,6 @@ describe("/users", () => {
 
     afterEach(async () => {
       await Post.deleteMany({});
-      await Like.deleteMany({});
-      await Dislike.deleteMany({});
     });
 
     function getAlicePosts() {
@@ -984,55 +979,7 @@ describe("/users", () => {
     const postWith = (response, content) =>
       response.body.posts.find((post) => post.content === content);
 
-    test("returns the like and dislike counts of each post", async () => {
-      await new Post({
-        content: "Counted",
-        author: alice._id,
-        likeCount: 3,
-        dislikeCount: 1,
-      }).save();
-
-      const response = await getAlicePosts();
-
-      expect(postWith(response, "Counted").likeCount).toEqual(3);
-      expect(postWith(response, "Counted").dislikeCount).toEqual(1);
-    });
-
-    test("marks the posts the viewer has liked", async () => {
-      const liked = await new Post({ content: "Liked", author: alice._id }).save();
-      await new Post({ content: "Not liked", author: alice._id }).save();
-      await new Like({ userId: bob._id, postId: liked._id }).save();
-
-      const response = await getAlicePosts();
-
-      expect(postWith(response, "Liked").likedByMe).toBe(true);
-      expect(postWith(response, "Not liked").likedByMe).toBe(false);
-    });
-
-    test("marks the posts the viewer has disliked", async () => {
-      const disliked = await new Post({
-        content: "Disliked",
-        author: alice._id,
-      }).save();
-      await new Post({ content: "Not disliked", author: alice._id }).save();
-      await new Dislike({ userId: bob._id, postId: disliked._id }).save();
-
-      const response = await getAlicePosts();
-
-      expect(postWith(response, "Disliked").dislikedByMe).toBe(true);
-      expect(postWith(response, "Not disliked").dislikedByMe).toBe(false);
-    });
-
-    test("ignores likes and dislikes from other users", async () => {
-      const post = await new Post({ content: "Popular", author: alice._id }).save();
-      await new Like({ userId: alice._id, postId: post._id }).save();
-      await new Dislike({ userId: alice._id, postId: post._id }).save();
-
-      const response = await getAlicePosts();
-
-      expect(postWith(response, "Popular").likedByMe).toBe(false);
-      expect(postWith(response, "Popular").dislikedByMe).toBe(false);
-    });
+    
 
     test("returns the viewer's id as user_id, for polls", async () => {
       const response = await getAlicePosts();
@@ -1040,39 +987,10 @@ describe("/users", () => {
       expect(response.body.user_id).toEqual(bob.id);
     });
 
-    test("includes the original post of a reshare, with its author's profile fields", async () => {
-      const original = await new Post({ content: "Original", author: bob._id }).save();
-      await new Post({
-        content: "Look at this",
-        author: alice._id,
-        resharedPostId: original._id,
-      }).save();
-
-      const response = await getAlicePosts();
-
-      const reshared = postWith(response, "Look at this").resharedPost;
-      expect(reshared.content).toEqual("Original");
-      expect(reshared.author.username).toEqual("bobreact");
-      expect(reshared.author.displayName).toEqual("Bob Jones");
-      expect(reshared.author.avatarUrl).toEqual(
-        "https://example.com/avatars/bob.png"
-      );
+    
     });
+ 
 
-    test("returns resharedPost as null when the original was deleted", async () => {
-      const original = await new Post({ content: "Original", author: bob._id }).save();
-      await new Post({
-        content: "Look at this",
-        author: alice._id,
-        resharedPostId: original._id,
-      }).save();
-      await Post.deleteOne({ _id: original._id });
-
-      const response = await getAlicePosts();
-
-      expect(postWith(response, "Look at this").resharedPost).toBeNull();
-    });
-  });
   describe("GET /users/:username follow information", () => {
     let viewer;
     let alice;
@@ -1190,5 +1108,6 @@ describe("/users", () => {
       expect(response.body.user.followerCount).toBe(0);
       expect(response.body.user.followedByMe).toBe(false);
     });
+  
   });
 });
