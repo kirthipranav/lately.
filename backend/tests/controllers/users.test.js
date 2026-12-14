@@ -989,9 +989,8 @@ describe("/users", () => {
 
     
     });
+ 
 
-    
-  });
   describe("GET /users/:username follow information", () => {
     let viewer;
     let alice;
@@ -1055,7 +1054,13 @@ describe("/users", () => {
       expect(response.body.user.followingCount).toBe(0);
     });
 
-    
+    test("followedByMe is true when the viewer follows the user", async () => {
+      await Follow.create({ followerId: viewer._id, followeeId: alice._id });
+
+      const response = await getProfile("alicef");
+
+      expect(response.body.user.followedByMe).toBe(true);
+    });
 
     test("followedByMe is false when the viewer does not follow the user", async () => {
       const response = await getProfile("alicef");
@@ -1086,5 +1091,23 @@ describe("/users", () => {
       expect(response.body.user.followedByMe).toBe(false);
     });
 
+    test("reflects the follow and unfollow endpoints", async () => {
+      await request(app)
+        .post(`/users/${bob.id}/follow`)
+        .set("Authorization", `Bearer ${token}`);
+
+      let response = await getProfile("bobf");
+      expect(response.body.user.followerCount).toBe(1);
+      expect(response.body.user.followedByMe).toBe(true);
+
+      await request(app)
+        .delete(`/users/${bob.id}/follow`)
+        .set("Authorization", `Bearer ${token}`);
+
+      response = await getProfile("bobf");
+      expect(response.body.user.followerCount).toBe(0);
+      expect(response.body.user.followedByMe).toBe(false);
+    });
   
   });
+});

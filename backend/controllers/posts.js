@@ -35,6 +35,9 @@ async function createPost(req, res) {
       return res.status(401).json({ message: "User not found" });
     }
 
+    if (typeof req.body.content !== "string") {
+        return res.status(400).json({message: "Content must be a string"})
+    }
 
 
     // If Multer processed an image, build its public URL path; otherwise null
