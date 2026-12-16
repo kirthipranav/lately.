@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const bcrypt = require("bcryptjs");
 
 const UserSchema = new mongoose.Schema({
   email: { type: String, required: [true, "Please enter an email address"] },
@@ -38,6 +39,16 @@ const UserSchema = new mongoose.Schema({
     min: [0, "followingCount cannot be negative"]
   }
 });
+
+UserSchema.pre("save", async function () {
+  if (!this.isModified("password")) return;
+  this.password = await bcrypt.hash(this.password, 10);
+});
+
+UserSchema.methods.checkPassword = function (candidate) {
+  if (typeof candidate !== "string") return Promise.resolve(false);
+  return bcrypt.compare(candidate, this.password);
+};
 
 const User = mongoose.model("User", UserSchema);
 

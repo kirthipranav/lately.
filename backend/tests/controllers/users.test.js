@@ -58,6 +58,16 @@ describe("/users", () => {
       const newUser = users[users.length - 1];
       expect(newUser.avatar).toEqual("🦊");
     });
+
+    test("the password is stored hashed, not as typed", async () => {
+      await request(app)
+        .post("/users")
+        .send({ email: "hashme@email.com", password: "1234", username: "hashme", avatar: "🙂" });
+
+      const saved = await User.findOne({ email: "hashme@email.com" });
+      expect(saved.password).not.toEqual("1234");
+      expect(await saved.checkPassword("1234")).toBe(true);
+    });
   });
 
   describe("POST, when password is missing", () => {
@@ -524,7 +534,8 @@ describe("/users", () => {
       expect(response.statusCode).toBe(200);
       const saved = await User.findById(me.id);
       expect(saved.email).toEqual("me@email.com");
-      expect(saved.password).toEqual("me-password");
+      expect(await saved.checkPassword("me-password")).toBe(true);
+      expect(await saved.checkPassword("new-password")).toBe(false);
       expect(saved.username).toEqual("meuser");
       expect(saved.displayName).toEqual("New Name");
     });

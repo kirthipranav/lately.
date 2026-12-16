@@ -91,4 +91,40 @@ describe("/tokens", () => {
     expect(response.body).not.toHaveProperty("email");
     expect(response.body).not.toHaveProperty("password");
   });
+
+  test("a user who signed up through POST /users can log in", async () => {
+    await supertest(app).post("/users").send({
+      email: "signup-login@test.com",
+      password: "my-password",
+      username: "signuplogin",
+      avatar: "🙂",
+    });
+
+    const response = await supertest(app)
+      .post("/tokens")
+      .send({ email: "signup-login@test.com", password: "my-password" });
+
+    expect(response.status).toEqual(201);
+    expect(response.body.token).toBeDefined();
+  });
+
+  test("the stored hash itself does not work as a password", async () => {
+    const user = await User.findOne({ email: "auth-test@test.com" });
+
+    const response = await supertest(app)
+      .post("/tokens")
+      .send({ email: "auth-test@test.com", password: user.password });
+
+    expect(response.status).toEqual(401);
+    expect(response.body.token).toBeUndefined();
+  });
+
+  test("doesn't return a token when no password is given", async () => {
+    const response = await supertest(app)
+      .post("/tokens")
+      .send({ email: "auth-test@test.com" });
+
+    expect(response.status).toEqual(401);
+    expect(response.body.token).toBeUndefined();
+  });
 });
