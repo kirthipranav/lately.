@@ -1,3 +1,4 @@
+const { DEFAULT_AVATAR_URL } = require("../../lib/defaultAvatar");
 const request = require("supertest");
 
 const app = require("../../app");
@@ -6,6 +7,7 @@ const Post = require("../../models/post");
 const Comment = require("../../models/comment");
 const fs = require("fs");
 const path = require("path");
+const images = require("../fixtures/imageBuffers");
 
 const JWT = require("jsonwebtoken");
 
@@ -33,7 +35,7 @@ describe("/users", () => {
     test("the response code is 201", async () => {
       const response = await request(app)
         .post("/users")
-        .send({ email: "poppy@email.com", password: "1234", username: "pop", avatar: "🙂" });
+        .send({ email: "poppy@email.com", password: "1234", username: "pop" });
 
       expect(response.statusCode).toBe(201);
     });
@@ -41,27 +43,27 @@ describe("/users", () => {
     test("a user is created", async () => {
       await request(app)
         .post("/users")
-        .send({ email: "scarconstt@email.com", password: "1234", username: "scar", avatar: "🙂" });
+        .send({ email: "scarconstt@email.com", password: "1234", username: "scar" });
 
       const users = await User.find();
       const newUser = users[users.length - 1];
       expect(newUser.email).toEqual("scarconstt@email.com");
     });
 
-    test("the avatar is saved", async () => {
+    test("assigns a default avatar on registration", async () => {
       await request(app)
         .post("/users")
-        .send({ email: "ava@email.com", password: "1234", username: "ava", avatar: "🦊" });
+        .send({ email: "ava@email.com", password: "1234", username: "ava" });
 
       const users = await User.find();
       const newUser = users[users.length - 1];
-      expect(newUser.avatar).toEqual("🦊");
+      expect(newUser.avatarUrl).toEqual(DEFAULT_AVATAR_URL);
     });
 
     test("the password is stored hashed, not as typed", async () => {
       await request(app)
         .post("/users")
-        .send({ email: "hashme@email.com", password: "1234", username: "hashme", avatar: "🙂" });
+        .send({ email: "hashme@email.com", password: "1234", username: "hashme" });
 
       const saved = await User.findOne({ email: "hashme@email.com" });
       expect(saved.password).not.toEqual("1234");
@@ -73,7 +75,7 @@ describe("/users", () => {
     test("response code is 400", async () => {
       const response = await request(app)
         .post("/users")
-        .send({ email: "skye@email.com", username: "skye", avatar: "🙂" });
+        .send({ email: "skye@email.com", username: "skye" });
 
       expect(response.statusCode).toBe(400);
     });
@@ -90,7 +92,7 @@ describe("/users", () => {
     test("response code is 400", async () => {
       const response = await request(app)
         .post("/users")
-        .send({ password: "1234", username: "skye", avatar: "🙂" });
+        .send({ password: "1234", username: "skye" });
 
       expect(response.statusCode).toBe(400);
     });
@@ -107,7 +109,7 @@ describe("/users", () => {
     test("response code is 400", async () => {
       const response = await request(app)
         .post("/users")
-        .send({ email: "noname@email.com", password: "1234", avatar: "🙂" });
+        .send({ email: "noname@email.com", password: "1234" });
 
       expect(response.statusCode).toBe(400);
     });
@@ -115,30 +117,27 @@ describe("/users", () => {
     test("does not create a user", async () => {
       await request(app)
         .post("/users")
-        .send({ email: "noname@email.com", password: "1234", avatar: "🙂" });
+        .send({ email: "noname@email.com", password: "1234" });
 
       const users = await User.find();
       expect(users.length).toEqual(0);
     });
   });
 
-  describe("POST, when avatar is missing", () => {
-    test("response code is 400", async () => {
-      const response = await request(app)
-        .post("/users")
-        .send({ email: "noavatar@email.com", password: "1234", username: "noav" });
-
-      expect(response.statusCode).toBe(400);
+  test("registration ignores client-supplied avatar URLs", async () => {
+    const response = await request(app).post("/users").send({
+      email: "noavatar@email.com", password: "1234", username: "noav",
+      avatarUrl: "https://untrusted.example/avatar.png",
     });
+    expect(response.statusCode).toBe(201);
+    const saved = await User.findOne({ username: "noav" });
+    expect(saved.avatarUrl).toBe(DEFAULT_AVATAR_URL);
+  });
 
-    test("does not create a user", async () => {
-      await request(app)
-        .post("/users")
-        .send({ email: "noavatar@email.com", password: "1234", username: "noav" });
-
-      const users = await User.find();
-      expect(users.length).toEqual(0);
-    });
+  test("the shared default avatar is publicly available", async () => {
+    const response = await request(app).get(DEFAULT_AVATAR_URL);
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["content-type"]).toMatch(/image\/png/);
   });
 
   describe("POST, when username is already taken", () => {
@@ -147,14 +146,12 @@ describe("/users", () => {
         email: "first@email.com",
         password: "1234",
         username: "alice",
-        avatar: "🙂",
       });
 
       const response = await request(app).post("/users").send({
         email: "second@email.com",
         password: "1234",
         username: "alice",
-        avatar: "🙂",
       });
 
       expect(response.statusCode).toBe(400);
@@ -167,7 +164,6 @@ describe("/users", () => {
         email: "long@email.com",
         password: "1234",
         username: "a".repeat(31),
-        avatar: "🙂",
       });
 
       expect(response.statusCode).toBe(400);
@@ -178,7 +174,6 @@ describe("/users", () => {
         email: "spaced@email.com",
         password: "1234",
         username: "alice smith",
-        avatar: "🙂",
       });
 
       expect(response.statusCode).toBe(400);
@@ -189,7 +184,6 @@ describe("/users", () => {
         email: "special@email.com",
         password: "1234",
         username: "alice<script>",
-        avatar: "🙂",
       });
 
       expect(response.statusCode).toBe(400);
@@ -200,7 +194,6 @@ describe("/users", () => {
         email: "ok@email.com",
         password: "1234",
         username: "alice_1".padEnd(30, "x"),
-        avatar: "🙂",
       });
 
       expect(response.statusCode).toBe(201);
@@ -217,14 +210,12 @@ describe("/users", () => {
         email: "viewer@email.com",
         password: "viewer-password",
         username: "viewer",
-        avatar: "🙂",
       }).save();
 
       profileUser = await new User({
         email: "alice@email.com",
         password: "alice-secret-password",
         username: "alice",
-        avatar: "🦊",
         displayName: "Alice Smith",
         bio: "I like cats.",
         avatarUrl: "https://example.com/avatars/alice.png",
@@ -255,7 +246,14 @@ describe("/users", () => {
       expect(response.body.user.avatarUrl).toEqual(
         "https://example.com/avatars/alice.png"
       );
-      expect(response.body.user.avatar).toEqual("🦊");
+      expect(response.body.user).not.toHaveProperty("avatar");
+    });
+
+    test("returns the placeholder for older accounts without an avatar URL", async () => {
+      await User.collection.updateOne({ _id: profileUser._id }, { $unset: { avatarUrl: "" } });
+      const response = await getProfile("alice");
+      expect(response.statusCode).toBe(200);
+      expect(response.body.user.avatarUrl).toBe(DEFAULT_AVATAR_URL);
     });
 
     test("never returns the email or password", async () => {
@@ -284,7 +282,6 @@ describe("/users", () => {
         email: "bare@email.com",
         password: "1234",
         username: "bare",
-        avatar: "🐼",
       }).save();
 
       const response = await getProfile("bare");
@@ -334,14 +331,12 @@ describe("/users", () => {
         email: "alice@email.com",
         password: "alice-password",
         username: "alice",
-        avatar: "🦊",
       }).save();
 
       bob = await new User({
         email: "bob@email.com",
         password: "bob-password",
         username: "bob",
-        avatar: "🐼",
       }).save();
 
       // Bob is the logged-in viewer in these tests.
@@ -462,7 +457,6 @@ describe("/users", () => {
         email: "me@email.com",
         password: "me-password",
         username: "meuser",
-        avatar: "🦊",
         displayName: "Old Name",
         bio: "Old bio",
       }).save();
@@ -471,7 +465,6 @@ describe("/users", () => {
         email: "other@email.com",
         password: "other-password",
         username: "otheruser",
-        avatar: "🐼",
         displayName: "Other Name",
         bio: "Other bio",
       }).save();
@@ -546,7 +539,7 @@ describe("/users", () => {
 
       expect(response.statusCode).toBe(200);
       const saved = await User.findById(me.id);
-      expect(saved.avatarUrl).toBeUndefined();
+      expect(saved.avatarUrl).toBe(DEFAULT_AVATAR_URL);
     });
 
     test("does not change any other user", async () => {
@@ -568,6 +561,31 @@ describe("/users", () => {
       const bodyText = JSON.stringify(response.body);
       expect(bodyText).not.toContain("me@email.com");
       expect(bodyText).not.toContain("me-password");
+    });
+
+    test.each([
+      ["displayName", 123], ["displayName", null],
+      ["bio", true], ["bio", { text: "bad" }], ["bio", ["bad"]],
+    ])("rejects non-string %s values", async (field, value) => {
+      const response = await patchMe({ [field]: value });
+      expect(response.statusCode).toBe(400);
+      const saved = await User.findById(me.id);
+      expect(saved.displayName).toBe("Old Name");
+      expect(saved.bio).toBe("Old bio");
+    });
+
+    test("ignores attempts to change another user's identity or counters", async () => {
+      const response = await patchMe({ _id: other.id, user_id: other.id,
+        username: other.username, followerCount: 999, followingCount: 999,
+        displayName: "New Name" });
+      expect(response.statusCode).toBe(200);
+      expect(response.body.user).not.toHaveProperty("email");
+      expect(response.body.user).not.toHaveProperty("password");
+      const saved = await User.findById(me.id);
+      expect(saved.username).toBe("meuser");
+      expect(saved.followerCount).toBeUndefined();
+      expect(saved.followingCount).toBeUndefined();
+      expect((await User.findById(other.id)).displayName).toBe("Other Name");
     });
 
     test("rejects a display name over 50 characters", async () => {
@@ -620,7 +638,6 @@ describe("/users", () => {
         email: "dana@email.com",
         password: "dana-password",
         username: "dana",
-        avatar: "🐸",
         displayName: "Dana Lee",
         avatarUrl: "https://example.com/avatars/dana.png",
       }).save();
@@ -643,8 +660,7 @@ describe("/users", () => {
     let me;
     let token;
 
-    // A few bytes are enough: the server checks the declared type and size.
-    const smallImage = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+    const smallImage = images.jpeg;
 
     function fileFor(avatarUrl) {
       return path.join(uploadsDir, path.basename(avatarUrl));
@@ -673,7 +689,6 @@ describe("/users", () => {
         email: "avatar@email.com",
         password: "avatar-password",
         username: "avataruser",
-        avatar: "🦊",
         displayName: "Old Name",
         bio: "Old bio",
       }).save();
@@ -686,22 +701,31 @@ describe("/users", () => {
       });
     });
 
+    test("can upload a custom avatar for an older account with no stored avatar URL", async () => {
+      await User.collection.updateOne({ _id: me._id }, { $unset: { avatarUrl: "" } });
+      const response = await patchWithImage(smallImage);
+      track(response.body.user?.avatarUrl);
+      expect(response.statusCode).toBe(200);
+      expect(response.body.user.avatarUrl).toMatch(/^\/uploads\//);
+      expect((await request(app).get(DEFAULT_AVATAR_URL)).statusCode).toBe(200);
+    });
+
     test("saves an uploaded JPEG as the user's avatarUrl", async () => {
       const response = await patchWithImage(smallImage);
       track(response.body.user?.avatarUrl);
 
       expect(response.statusCode).toBe(200);
-      expect(response.body.user.avatarUrl).toMatch(/^\/uploads\/.+\.jpg$/);
+      expect(response.body.user.avatarUrl).toMatch(/^\/uploads\/[0-9a-f-]{36}\.jpg$/);
       const saved = await User.findById(me.id);
       expect(saved.avatarUrl).toEqual(response.body.user.avatarUrl);
-      expect(fs.existsSync(fileFor(saved.avatarUrl))).toBe(true);
+      expect(fs.readFileSync(fileFor(saved.avatarUrl))).toEqual(smallImage);
     });
 
     test.each([
-      ["image/png", ".png"],
-      ["image/webp", ".webp"],
-    ])("accepts %s images", async (contentType, extension) => {
-      const response = await patchWithImage(smallImage, {
+      ["image/png", ".png", images.png],
+      ["image/webp", ".webp", images.webp],
+    ])("accepts %s images", async (contentType, extension, buffer) => {
+      const response = await patchWithImage(buffer, {
         filename: `avatar${extension}`,
         contentType,
       });
@@ -743,7 +767,60 @@ describe("/users", () => {
       expect(response.statusCode).toBe(400);
       expect(response.body.message).toMatch(/Invalid file type/i);
       const saved = await User.findById(me.id);
-      expect(saved.avatarUrl).toBeUndefined();
+      expect(saved.avatarUrl).toBe(DEFAULT_AVATAR_URL);
+    });
+
+    test.each([
+      ["image/jpeg", "fake.jpg", Buffer.from("not an image")],
+      ["image/png", "fake.png", images.jpeg],
+      ["image/webp", "fake.webp", images.png],
+    ])("rejects spoofed %s without leaving a file", async (contentType, filename, buffer) => {
+      const before = fs.readdirSync(uploadsDir).sort();
+      const response = await patchWithImage(buffer, { filename, contentType });
+      expect(response.statusCode).toBe(400);
+      expect(response.body.message).toBe("Invalid image content");
+      expect((await User.findById(me.id)).avatarUrl).toBe(DEFAULT_AVATAR_URL);
+      expect(fs.readdirSync(uploadsDir).sort()).toEqual(before);
+    });
+
+    test("keeps the old avatar and profile when a replacement is invalid", async () => {
+      const first = await patchWithImage(smallImage);
+      track(first.body.user?.avatarUrl);
+      expect(first.statusCode).toBe(200);
+      const before = fs.readdirSync(uploadsDir).sort();
+      const bad = await patchWithImage(images.png, { filename: "bad.png", contentType: "image/png",
+        fields: { bio: "a".repeat(161) } });
+      expect(bad.statusCode).toBe(400);
+      const saved = await User.findById(me.id);
+      expect(saved.avatarUrl).toBe(first.body.user.avatarUrl);
+      expect(saved.bio).toBe("Old bio");
+      expect(fs.readFileSync(fileFor(saved.avatarUrl))).toEqual(smallImage);
+      expect(fs.readdirSync(uploadsDir).sort()).toEqual(before);
+    });
+
+    test("cleans up a new file if the database update fails", async () => {
+      const before = fs.readdirSync(uploadsDir).sort();
+      const mock = jest.spyOn(User, "findOneAndUpdate").mockRejectedValueOnce(new Error("test write failure"));
+      try {
+        const response = await patchWithImage(smallImage);
+        expect(response.statusCode).toBe(500);
+        expect((await User.findById(me.id)).avatarUrl).toBe(DEFAULT_AVATAR_URL);
+        expect(fs.readdirSync(uploadsDir).sort()).toEqual(before);
+      } finally {
+        mock.mockRestore();
+      }
+    });
+
+    test("cleans up a losing avatar update if the profile changed concurrently", async () => {
+      const before = fs.readdirSync(uploadsDir).sort();
+      const mock = jest.spyOn(User, "findOneAndUpdate").mockResolvedValueOnce(null);
+      try {
+        const response = await patchWithImage(smallImage);
+        expect(response.statusCode).toBe(409);
+        expect(fs.readdirSync(uploadsDir).sort()).toEqual(before);
+      } finally {
+        mock.mockRestore();
+      }
     });
 
     test("rejects an image over 2 MB", async () => {
@@ -756,12 +833,13 @@ describe("/users", () => {
       expect(response.statusCode).toBe(400);
       expect(response.body.message).toMatch(/2 MB limit/i);
       const saved = await User.findById(me.id);
-      expect(saved.avatarUrl).toBeUndefined();
+      expect(saved.avatarUrl).toBe(DEFAULT_AVATAR_URL);
     });
 
     test("accepts an image just under 2 MB", async () => {
       const response = await patchWithImage(
-        Buffer.alloc(Math.floor(1.9 * 1024 * 1024)),
+        // Synthetic padding tests the size boundary, not image decoding.
+        Buffer.concat([images.png, Buffer.alloc(Math.floor(1.9 * 1024 * 1024) - images.png.length)]),
         { filename: "ok.png", contentType: "image/png" }
       );
       track(response.body.user?.avatarUrl);
@@ -791,12 +869,13 @@ describe("/users", () => {
       track(second.body.user?.avatarUrl);
 
       expect(second.statusCode).toBe(200);
+      expect(second.body.user.avatarUrl).not.toBe(first.body.user.avatarUrl);
       expect(fs.existsSync(firstFile)).toBe(false);
       expect(fs.existsSync(fileFor(second.body.user.avatarUrl))).toBe(true);
     });
 
     test("takes the file extension from the image type, not the file name", async () => {
-      const response = await patchWithImage(smallImage, {
+      const response = await patchWithImage(images.png, {
         filename: "evil.html",
         contentType: "image/png",
       });
@@ -813,7 +892,7 @@ describe("/users", () => {
         fs.readdirSync(uploadsDir).filter((name) => name.endsWith(".webp"));
       const before = webpFiles();
 
-      const response = await patchWithImage(smallImage, {
+      const response = await patchWithImage(images.webp, {
         filename: "avatar.webp",
         contentType: "image/webp",
         fields: { bio: "a".repeat(161) },
@@ -827,7 +906,7 @@ describe("/users", () => {
     const uploadsDir = path.join(__dirname, "../../uploads");
     const fileName = "test-remove-avatar.png";
     const filePath = path.join(uploadsDir, fileName);
-    const smallImage = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+    const smallImage = images.png;
     const extraFiles = [];
     let me;
     let token;
@@ -839,7 +918,6 @@ describe("/users", () => {
         email: "remove@email.com",
         password: "remove-password",
         username: "removeuser",
-        avatar: "🦊",
         displayName: "Old Name",
         avatarUrl: `/uploads/${fileName}`,
       }).save();
@@ -858,14 +936,14 @@ describe("/users", () => {
         .set("Authorization", `Bearer ${token}`);
     }
 
-    test("removes the avatar and returns the user without it", async () => {
+    test("removes the custom avatar and restores the placeholder", async () => {
       const response = await patchMe().field("removeAvatar", "true");
 
       expect(response.statusCode).toBe(200);
-      expect(response.body.user.avatarUrl).toBeUndefined();
-      expect(response.body.user.avatar).toEqual("🦊");
+      expect(response.body.user.avatarUrl).toBe(DEFAULT_AVATAR_URL);
+      expect(response.body.user).not.toHaveProperty("avatar");
       const saved = await User.findById(me.id);
-      expect(saved.avatarUrl).toBeUndefined();
+      expect(saved.avatarUrl).toBe(DEFAULT_AVATAR_URL);
     });
 
     test("also accepts removeAvatar as JSON", async () => {
@@ -873,7 +951,7 @@ describe("/users", () => {
 
       expect(response.statusCode).toBe(200);
       const saved = await User.findById(me.id);
-      expect(saved.avatarUrl).toBeUndefined();
+      expect(saved.avatarUrl).toBe(DEFAULT_AVATAR_URL);
     });
 
     test("deletes the old avatar file", async () => {
@@ -892,7 +970,7 @@ describe("/users", () => {
       expect(response.statusCode).toBe(200);
       const saved = await User.findById(me.id);
       expect(saved.displayName).toEqual("New Name");
-      expect(saved.avatarUrl).toBeUndefined();
+      expect(saved.avatarUrl).toBe(DEFAULT_AVATAR_URL);
     });
 
     test("is harmless when the user has no uploaded avatar", async () => {
@@ -901,6 +979,8 @@ describe("/users", () => {
       const response = await patchMe().field("removeAvatar", "true");
 
       expect(response.statusCode).toBe(200);
+      expect(response.body.user.avatarUrl).toBe(DEFAULT_AVATAR_URL);
+      expect((await request(app).get(DEFAULT_AVATAR_URL)).statusCode).toBe(200);
     });
 
     test("clears an avatar URL that points outside the uploads folder", async () => {
@@ -913,7 +993,7 @@ describe("/users", () => {
 
       expect(response.statusCode).toBe(200);
       const saved = await User.findById(me.id);
-      expect(saved.avatarUrl).toBeUndefined();
+      expect(saved.avatarUrl).toBe(DEFAULT_AVATAR_URL);
       // Our own file is not touched: it wasn't this user's avatar any more.
       expect(fs.existsSync(filePath)).toBe(true);
     });
@@ -960,14 +1040,12 @@ describe("/users", () => {
         email: "alice-react@email.com",
         password: "alice-password",
         username: "alicereact",
-        avatar: "🦊",
       }).save();
 
       bob = await new User({
         email: "bob-react@email.com",
         password: "bob-password",
         username: "bobreact",
-        avatar: "🐼",
         displayName: "Bob Jones",
         avatarUrl: "https://example.com/avatars/bob.png",
       }).save();

@@ -23,6 +23,11 @@ app.use(bodyParser.json());
 app.use("/users", usersRouter);
 app.use("/posts", tokenChecker, postsRouter);
 app.use("/tokens", authenticationRouter);
+// Serve the bundled placeholder separately from user-uploaded files.
+app.get("/assets/default-avatar.png", (_req, res) => {
+  res.set("X-Content-Type-Options", "nosniff");
+  res.sendFile(path.join(__dirname, "assets", "default-avatar.png"));
+});
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 // 404 Handler
