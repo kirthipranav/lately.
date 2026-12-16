@@ -39,19 +39,16 @@ describe("/users/:id/follow", () => {
       email: "alice@email.com",
       password: "alice-password",
       username: "alice",
-      avatar: "🦊",
     }).save();
     bob = await new User({
       email: "bob@email.com",
       password: "bob-password",
       username: "bob",
-      avatar: "🐼",
     }).save();
     carol = await new User({
       email: "carol@email.com",
       password: "carol-password",
       username: "carol",
-      avatar: "🦁",
     }).save();
 
     aliceToken = createToken(alice.id);

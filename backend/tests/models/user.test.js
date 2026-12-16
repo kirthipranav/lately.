@@ -1,3 +1,4 @@
+const { DEFAULT_AVATAR_URL } = require("../../lib/defaultAvatar");
 require("../mongodb_helper");
 const User = require("../../models/user");
 
@@ -32,14 +33,78 @@ describe("User model", () => {
       email: "someone@example.com",
       password: "password",
       username: "username",
-      avatar: "🙂",
     });
 
     await user.save();
     const users = await User.find();
 
     expect(users[0].email).toEqual("someone@example.com");
-    expect(users[0].password).toEqual("password");
+    expect(users[0].avatarUrl).toBe(DEFAULT_AVATAR_URL);
+    expect(User.schema.path("avatar")).toBeUndefined();
+  });
+
+  describe("password hashing", () => {
+    const newUser = () =>
+      new User({
+        email: "hash@example.com",
+        password: "password",
+        username: "hashuser",
+      });
+
+    it("stores a bcrypt hash, never the plain password", async () => {
+      await newUser().save();
+      const saved = await User.findOne({ email: "hash@example.com" });
+
+      expect(saved.password).not.toEqual("password");
+      expect(saved.password).toMatch(/^\$2[aby]\$10\$/);
+    });
+
+    it("gives two users with the same password different hashes", async () => {
+      await newUser().save();
+      await new User({
+        email: "hash2@example.com",
+        password: "password",
+        username: "hashuser2",
+      }).save();
+
+      const [first, second] = await User.find().sort({ email: 1 });
+      expect(first.password).not.toEqual(second.password);
+    });
+
+    it("checkPassword accepts the right password and rejects others", async () => {
+      await newUser().save();
+      const saved = await User.findOne({ email: "hash@example.com" });
+
+      expect(await saved.checkPassword("password")).toBe(true);
+      expect(await saved.checkPassword("wrong")).toBe(false);
+      expect(await saved.checkPassword("")).toBe(false);
+      expect(await saved.checkPassword(undefined)).toBe(false);
+    });
+
+    it("does not hash the hash again when saved for another reason", async () => {
+      await newUser().save();
+      const saved = await User.findOne({ email: "hash@example.com" });
+      const hashBefore = saved.password;
+
+      saved.bio = "Updated bio";
+      await saved.save();
+
+      const reloaded = await User.findOne({ email: "hash@example.com" });
+      expect(reloaded.password).toEqual(hashBefore);
+      expect(await reloaded.checkPassword("password")).toBe(true);
+    });
+
+    it("hashes a changed password", async () => {
+      await newUser().save();
+      const saved = await User.findOne({ email: "hash@example.com" });
+
+      saved.password = "new-password";
+      await saved.save();
+
+      const reloaded = await User.findOne({ email: "hash@example.com" });
+      expect(await reloaded.checkPassword("new-password")).toBe(true);
+      expect(await reloaded.checkPassword("password")).toBe(false);
+    });
   });
 
     describe("profile fields", () => {
@@ -49,7 +114,6 @@ describe("User model", () => {
       email: "someone@example.com",
       password: "password",
       username: "username",
-      avatar: "🙂",
       ...overrides,
     });
 
@@ -111,7 +175,6 @@ describe("User model", () => {
       email: "someone@example.com",
       password: "password",
       username: "username",
-      avatar: "🙂",
       ...overrides,
     });
 

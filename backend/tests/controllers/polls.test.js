@@ -31,7 +31,6 @@ describe("/posts", () => {
       email: "post-test@test.com",
       password: "12345678",
       username: "seeduser",
-      avatar: "🙂",
     });
     await user.save();
     await Post.deleteMany({});
