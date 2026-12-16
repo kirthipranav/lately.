@@ -10,8 +10,14 @@ enum APIClient {
         let token, message, err: String?
     }
 
-    static func send<T: Decodable>(_ method: String, _ path: String, body: Data? = nil, contentType: String = "application/json") async throws -> T {
-        var request = URLRequest(url: Config.baseURL.appending(path: path))
+    /// `path` must already be percent-encoded: build dynamic parts with `segment(_:)`.
+    static func send<T: Decodable>(_ method: String, _ path: String, body: Data? = nil,
+                                   contentType: String = "application/json") async throws -> T {
+        var components = URLComponents(url: Config.baseURL, resolvingAgainstBaseURL: false)
+        components?.percentEncodedPath = "/" + path
+        guard let url = components?.url else { throw APIError(message: "Invalid URL") }
+
+        var request = URLRequest(url: url)
         request.httpMethod = method
         request.httpBody = body
         if body != nil { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
@@ -34,8 +40,7 @@ enum APIClient {
 
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in
-            let text = try decoder.singleValueContainer().decode(String.self)
-            return try Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+            try parseDate(try decoder.singleValueContainer().decode(String.self))
         }
         do {
             return try decoder.decode(T.self, from: data)
@@ -45,6 +50,23 @@ enum APIClient {
             #endif
             throw APIError(message: "Unexpected response from the server")
         }
+    }
+
+    /// ISO 8601 with or without fractional seconds
+    private static func parseDate(_ text: String) throws -> Date {
+        if let date = try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) {
+            return date
+        }
+        return try Date(text, strategy: Date.ISO8601FormatStyle())
+    }
+
+    /// Percent-encodes one path component, including "/" and "?"
+    static func segment(_ value: String) throws -> String {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+        guard let encoded = value.addingPercentEncoding(withAllowedCharacters: allowed), !encoded.isEmpty else {
+            throw APIError(message: "Invalid value in request")
+        }
+        return encoded
     }
 
     /// Turns "/uploads/abc.jpg" into a full URL

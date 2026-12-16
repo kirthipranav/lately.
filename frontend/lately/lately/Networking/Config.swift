@@ -4,7 +4,6 @@ enum Config {
     #if targetEnvironment(simulator)
     static let baseURL = URL(string: "http://localhost:3000")!
     #else
-    // Real phone: use your Mac's IP address (System Settings > Wi-Fi > Details)
-    static let baseURL = URL(string: "http://YOUR-MAC-IP:3000")! // Replace YOUR-MAC-IP with your Mac's IP address
+    static let baseURL = URL(string:"http://18.132.52.116:5001)"!
     #endif
 }

@@ -3,13 +3,13 @@ import Foundation
 struct User: Decodable, Identifiable {
     let id: String
     let username: String
-    let displayName, avatar, avatarUrl, bio: String?
+    let displayName, avatarUrl, bio: String?
     let followerCount, followingCount: Int?
     let followedByMe: Bool?
 
     enum CodingKeys: String, CodingKey {
         case id = "_id"
-        case username, displayName, avatar, avatarUrl, bio, followerCount, followingCount, followedByMe
+        case username, displayName, avatarUrl, bio, followerCount, followingCount, followedByMe
     }
 }
 
