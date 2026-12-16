@@ -1,3 +1,4 @@
+const { DEFAULT_AVATAR_URL, avatarUrlOrDefault, withPostAvatars } = require("../lib/defaultAvatar");
 const User = require("../models/user");
 const { generateToken } = require("../lib/token");
 const Post = require("../models/post");
@@ -8,7 +9,6 @@ async function create(req, res) {
   const email = req.body.email;
   const password = req.body.password;
   const username = req.body.username;
-  const avatar = req.body.avatar;
 
   const existingUser = await User.findOne({
     $or: [
@@ -22,7 +22,7 @@ async function create(req, res) {
     return;
   }
 
-  const user = new User({ email, password, username, avatar });
+  const user = new User({ email, password, username });
   user
     .save()
     .then((user) => {
@@ -42,7 +42,7 @@ async function getProfile(req, res) {
     const user = await User.findOne({
       username: req.params.username,
     }).select(
-      "username displayName bio avatarUrl avatar followerCount followingCount"
+      "username displayName bio avatarUrl followerCount followingCount"
     );
 
     if (!user) {
@@ -63,8 +63,7 @@ async function getProfile(req, res) {
         username: user.username,
         displayName: user.displayName,
         bio: user.bio,
-        avatarUrl: user.avatarUrl,
-        avatar: user.avatar,
+        avatarUrl: avatarUrlOrDefault(user.avatarUrl),
         joinedAt: user._id.getTimestamp(),
         followerCount: user.followerCount || 0,
         followingCount: user.followingCount || 0,
@@ -90,10 +89,10 @@ async function getPosts(req, res) {
 
     const posts = await Post.find({ author: user._id })
       .sort({ createdAt: -1 })
-      .populate("author", "username displayName avatar avatarUrl")
+      .populate("author", "username displayName avatarUrl")
       .populate({
         path: "comments",
-        populate: { path: "author", select: "username displayName avatar avatarUrl" },
+        populate: { path: "author", select: "username displayName avatarUrl" },
       })
   
       .lean();
@@ -101,7 +100,7 @@ async function getPosts(req, res) {
 
     const newToken = generateToken(req.user_id);
     res.status(200).json({
-      posts: posts,
+      posts: posts.map(withPostAvatars),
       token: newToken,
       user_id: req.user_id,
     });
@@ -145,17 +144,19 @@ async function updateMe(req, res) {
       changes.avatarUrl = newAvatarUrl;
     }
 
+    if (removeAvatar && !req.file) changes.avatarUrl = DEFAULT_AVATAR_URL;
+
     const update = {};
     if (Object.keys(changes).length) update.$set = changes;
-    if (removeAvatar && !req.file) update.$unset = { avatarUrl: 1 };
 
     if (Object.keys(update).length) {
       const filter = { _id: user._id };
       // Compare-and-set: two overlapping avatar changes cannot both replace
       // the same old reference and leave one new file orphaned.
       if (req.file || removeAvatar) {
-        filter.avatarUrl = previousAvatarUrl === undefined
-          ? { $exists: false } : previousAvatarUrl;
+        filter.avatarUrl = previousAvatarUrl === DEFAULT_AVATAR_URL
+          ? { $in: [DEFAULT_AVATAR_URL, null] }
+          : previousAvatarUrl === undefined ? { $exists: false } : previousAvatarUrl;
       }
       user = await User.findOneAndUpdate(filter, update, {
         new: true,
@@ -178,8 +179,7 @@ async function updateMe(req, res) {
         username: user.username,
         displayName: user.displayName,
         bio: user.bio,
-        avatarUrl: user.avatarUrl,
-        avatar: user.avatar,
+        avatarUrl: avatarUrlOrDefault(user.avatarUrl),
         joinedAt: user._id.getTimestamp(),
       },
       token: newToken,

@@ -41,7 +41,6 @@ describe("/posts/:postId/votes", () => {
       email: "commenter@test.com",
       password: "12345678",
       username: "commenter",
-      avatar: "🙂",
     }).save();
     token = createToken(user.id);
     post = await new Post({

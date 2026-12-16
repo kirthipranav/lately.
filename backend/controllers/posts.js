@@ -1,3 +1,4 @@
+const { withDefaultAvatar, withPostAvatars } = require("../lib/defaultAvatar");
 const Post = require("../models/post");
 const { generateToken } = require("../lib/token");
 const User = require("../models/user");
@@ -9,10 +10,10 @@ async function getAllPosts(req, res) {
   try {
     const posts = await Post.find()
     .sort({ createdAt: -1 })
-    .populate("author", "username displayName avatar avatarUrl")
+    .populate("author", "username displayName avatarUrl")
     .populate({
         path: "comments",
-        populate: { path: "author", select: "username displayName avatar avatarUrl" },
+        populate: { path: "author", select: "username displayName avatarUrl" },
       })
     .lean();
 
@@ -21,7 +22,7 @@ async function getAllPosts(req, res) {
       
 
       const token = generateToken(req.user_id);
-      res.status(200).json({ posts: posts, token: token, user_id: req.user_id });
+      res.status(200).json({ posts: posts.map(withPostAvatars), token: token, user_id: req.user_id });
   }catch (err) {
       console.error(err);
       res.status(500).json({ message: err.message });
@@ -60,7 +61,7 @@ async function createPost(req, res) {
     });
 
     await post.save();
-    await post.populate("author", "username displayName avatar avatarUrl");
+    await post.populate("author", "username displayName avatarUrl");
     const createdAt = post.createdAt;
     const newToken = generateToken(req.user_id);
     res.status(201).json(
@@ -70,7 +71,7 @@ async function createPost(req, res) {
         createdAt: createdAt,
         _id: post._id,
         content: post.content,
-        author: post.author,
+        author: withDefaultAvatar(post.author),
         imageUrl: post.imageUrl,
         token: newToken
       }
