@@ -1,3 +1,4 @@
+const { DEFAULT_AVATAR_URL } = require("../../lib/defaultAvatar");
 const request = require("supertest");
 const JWT = require("jsonwebtoken");
 
@@ -31,7 +32,6 @@ describe("/posts", () => {
       email: "post-test@test.com",
       password: "12345678",
       username: "seeduser",
-      avatar: "🙂",
     });
     await user.save();
     await Post.deleteMany({});
@@ -83,7 +83,6 @@ describe("/posts", () => {
         email: "bob@email.com",
         password: "12345678",
         username: "bob",
-        avatar: "🙂",
       }).save();
       const bobToken = createToken(bob.id);
 
@@ -248,7 +247,6 @@ describe("/posts", () => {
         email: "alice@email.com",
         password: "12345678",
         username: "alice",
-        avatar: "🙂",
       }).save();
       const aliceToken = createToken(alice.id);
 
@@ -333,7 +331,6 @@ describe("/posts", () => {
         email: "carol@test.com",
         password: "carol-secret-password",
         username: "carol",
-        avatar: "🦁",
         displayName: "Carol Jones",
         avatarUrl: "https://example.com/avatars/carol.png",
       }).save();
@@ -341,6 +338,18 @@ describe("/posts", () => {
 
     afterEach(async () => {
       await Comment.deleteMany({});
+    });
+
+    test("GET includes a placeholder for legacy post and comment authors", async () => {
+      await User.collection.updateOne({ _id: author._id }, { $unset: { avatarUrl: "" } });
+      const post = await Post.create({ content: "Hello", author: author._id });
+      await Comment.create({ content: "Nice", author: author._id, post: post._id });
+      const response = await request(app).get("/posts").set("Authorization", `Bearer ${token}`);
+      expect(response.statusCode).toBe(200);
+      const result = response.body.posts.find(item => item._id === post.id);
+      expect(result.author.avatarUrl).toBe(DEFAULT_AVATAR_URL);
+      expect(result.comments[0].author.avatarUrl).toBe(DEFAULT_AVATAR_URL);
+      expect(result.author).not.toHaveProperty("avatar");
     });
 
     test("GET includes the author's display name and avatar URL", async () => {

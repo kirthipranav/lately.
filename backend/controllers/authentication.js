@@ -1,3 +1,4 @@
+const { avatarUrlOrDefault } = require("../lib/defaultAvatar");
 const User = require("../models/user");
 const { generateToken } = require("../lib/token");
 
@@ -17,8 +18,8 @@ async function createToken(req, res) {
     res.status(201).json({
       token: token,
       username: user.username,
-      avatar: user.avatar,
-      avatarUrl: user.avatarUrl,
+
+      avatarUrl: avatarUrlOrDefault(user.avatarUrl),
       message: "OK",
     });
   }

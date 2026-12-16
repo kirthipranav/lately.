@@ -1,3 +1,4 @@
+const { DEFAULT_AVATAR_URL } = require("../../lib/defaultAvatar");
 require("../mongodb_helper");
 const User = require("../../models/user");
 
@@ -32,13 +33,14 @@ describe("User model", () => {
       email: "someone@example.com",
       password: "password",
       username: "username",
-      avatar: "🙂",
     });
 
     await user.save();
     const users = await User.find();
 
     expect(users[0].email).toEqual("someone@example.com");
+    expect(users[0].avatarUrl).toBe(DEFAULT_AVATAR_URL);
+    expect(User.schema.path("avatar")).toBeUndefined();
   });
 
   describe("password hashing", () => {
@@ -47,7 +49,6 @@ describe("User model", () => {
         email: "hash@example.com",
         password: "password",
         username: "hashuser",
-        avatar: "🙂",
       });
 
     it("stores a bcrypt hash, never the plain password", async () => {
@@ -64,7 +65,6 @@ describe("User model", () => {
         email: "hash2@example.com",
         password: "password",
         username: "hashuser2",
-        avatar: "🙂",
       }).save();
 
       const [first, second] = await User.find().sort({ email: 1 });
@@ -114,7 +114,6 @@ describe("User model", () => {
       email: "someone@example.com",
       password: "password",
       username: "username",
-      avatar: "🙂",
       ...overrides,
     });
 
@@ -176,7 +175,6 @@ describe("User model", () => {
       email: "someone@example.com",
       password: "password",
       username: "username",
-      avatar: "🙂",
       ...overrides,
     });
 
