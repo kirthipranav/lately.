@@ -190,6 +190,36 @@ async function updateMe(req, res) {
   }
 }
 
+//Search user function to be called each time search text changes returning all users with a partial match 
+async function searchUsers(req, res) {
+  try {
+    const searchInput = req.query.username
+    if (! searchInput) {
+      return res.status(400).json({message: "Please enter a search"})
+    }
+
+    // finds up to 10 users starting with input, ignoring case, excluding self
+    const users = await User.find({
+      username: { $regex: "^" + searchInput, $options: "i" },
+      _id: { $ne: req.user_id },
+    })
+      .select("username displayName avatar avatarUrl")
+      .limit(10)
+      .lean();
+
+    const newToken = generateToken(req.user_id);
+    res.status(200).json({
+      users: users,
+      token: newToken,
+    });
+
+    
+    
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Could not search user." });
+  }
+}
 const UsersController = {
   create: create,
   getProfile: getProfile,
