@@ -1,8 +1,7 @@
 const User = require("../models/user");
 const { generateToken } = require("../lib/token");
 const Post = require("../models/post");
-const fs = require("fs");
-const path = require("path");
+const { saveAvatar, removeAvatarFile } = require("../lib/avatarStorage");
 const Follow = require("../models/follow");
 
 async function create(req, res) {
@@ -112,60 +111,65 @@ async function getPosts(req, res) {
   }
 }
 
-const uploadsDir = path.join(__dirname, "../uploads");
-
-// Deletes a file from the uploads folder. Takes a file name or a stored
-// "/uploads/..." path. It never throws, because a missing file is fine.
-async function deleteUpload(fileName) {
-  if (!fileName) return;
-  // basename keeps a stored value like "../../x" from escaping the folder
-  await fs.promises
-    .unlink(path.join(uploadsDir, path.basename(fileName)))
-    .catch(() => {});
-}
-
 async function updateMe(req, res) {
+  let newAvatarUrl;
+  let committed = false;
   try {
-    const user = await User.findById(req.user_id);
+    let user = await User.findById(req.user_id);
     if (!user) {
-      await deleteUpload(req.file?.filename);
       return res.status(401).json({ message: "User not found" });
     }
 
     const previousAvatarUrl = user.avatarUrl;
-    // Multipart forms send "true" as text; JSON sends a real boolean.
-    const removeAvatar =
-      req.body.removeAvatar === true || req.body.removeAvatar === "true";
+    const body = req.body || {};
+    const removeAvatar = body.removeAvatar === true || body.removeAvatar === "true";
+    const changes = {};
 
-    // Only these fields can be edited through this endpoint.
-    const editableFields = ["displayName", "bio"];
-    editableFields.forEach((field) => {
-      if (req.body[field] !== undefined) {
-        user[field] = req.body[field];
+    // Keep the existing API: username, email, password and avatarUrl cannot
+    // be edited directly. Reject non-string values before Mongoose casts them.
+    for (const field of ["displayName", "bio"]) {
+      if (body[field] !== undefined) {
+        if (typeof body[field] !== "string") {
+          return res.status(400).json({ message: `${field} must be a string` });
+        }
+        changes[field] = body[field].trim();
       }
-    });
+    }
+
+    // Validate the existing schema limits before writing any file.
+    user.set(changes);
+    await user.validate(Object.keys(changes));
 
     if (req.file) {
-      user.avatarUrl = `/uploads/${req.file.filename}`;
-    } else if (removeAvatar) {
-      user.avatarUrl = undefined;
+      newAvatarUrl = await saveAvatar(req.file);
+      changes.avatarUrl = newAvatarUrl;
     }
 
-    try {
-      await user.save();
-    } catch (saveError) {
-      // The new file was already written, so don't leave it behind.
-      await deleteUpload(req.file?.filename);
-      throw saveError;
+    const update = {};
+    if (Object.keys(changes).length) update.$set = changes;
+    if (removeAvatar && !req.file) update.$unset = { avatarUrl: 1 };
+
+    if (Object.keys(update).length) {
+      const filter = { _id: user._id };
+      // Compare-and-set: two overlapping avatar changes cannot both replace
+      // the same old reference and leave one new file orphaned.
+      if (req.file || removeAvatar) {
+        filter.avatarUrl = previousAvatarUrl === undefined
+          ? { $exists: false } : previousAvatarUrl;
+      }
+      user = await User.findOneAndUpdate(filter, update, {
+        new: true,
+        runValidators: true,
+      });
+      if (!user) {
+        await removeAvatarFile(newAvatarUrl);
+        return res.status(409).json({ message: "Profile changed. Please try again." });
+      }
+      committed = true;
     }
 
-    // The old avatar file is no longer used once it is replaced or removed.
-    if (
-      (req.file || removeAvatar) &&
-      previousAvatarUrl?.startsWith("/uploads/")
-    ) {
-      await deleteUpload(previousAvatarUrl);
-    }
+    // Only remove the old image after the new database reference is saved.
+    if (req.file || removeAvatar) await removeAvatarFile(previousAvatarUrl);
 
     const newToken = generateToken(req.user_id);
     res.status(200).json({
@@ -181,6 +185,8 @@ async function updateMe(req, res) {
       token: newToken,
     });
   } catch (err) {
+    if (!committed) await removeAvatarFile(newAvatarUrl);
+    if (err.status === 400) return res.status(400).json({ message: err.message });
     if (err.name === "ValidationError") {
       const firstError = Object.values(err.errors)[0];
       return res.status(400).json({ message: firstError.message });

@@ -7,6 +7,7 @@ const Comment = require("../../models/comment");
 const fs = require("fs");
 const path = require("path");
 const Follow = require("../../models/follow");
+const images = require("../fixtures/imageBuffers");
 
 const JWT = require("jsonwebtoken");
 
@@ -571,6 +572,31 @@ describe("/users", () => {
       expect(bodyText).not.toContain("me-password");
     });
 
+    test.each([
+      ["displayName", 123], ["displayName", null],
+      ["bio", true], ["bio", { text: "bad" }], ["bio", ["bad"]],
+    ])("rejects non-string %s values", async (field, value) => {
+      const response = await patchMe({ [field]: value });
+      expect(response.statusCode).toBe(400);
+      const saved = await User.findById(me.id);
+      expect(saved.displayName).toBe("Old Name");
+      expect(saved.bio).toBe("Old bio");
+    });
+
+    test("ignores attempts to change another user's identity or counters", async () => {
+      const response = await patchMe({ _id: other.id, user_id: other.id,
+        username: other.username, followerCount: 999, followingCount: 999,
+        displayName: "New Name" });
+      expect(response.statusCode).toBe(200);
+      expect(response.body.user).not.toHaveProperty("email");
+      expect(response.body.user).not.toHaveProperty("password");
+      const saved = await User.findById(me.id);
+      expect(saved.username).toBe("meuser");
+      expect(saved.followerCount).toBe(0);
+      expect(saved.followingCount).toBe(0);
+      expect((await User.findById(other.id)).displayName).toBe("Other Name");
+    });
+
     test("rejects a display name over 50 characters", async () => {
       const response = await patchMe({ displayName: "a".repeat(51) });
 
@@ -644,8 +670,7 @@ describe("/users", () => {
     let me;
     let token;
 
-    // A few bytes are enough: the server checks the declared type and size.
-    const smallImage = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+    const smallImage = images.jpeg;
 
     function fileFor(avatarUrl) {
       return path.join(uploadsDir, path.basename(avatarUrl));
@@ -692,17 +717,17 @@ describe("/users", () => {
       track(response.body.user?.avatarUrl);
 
       expect(response.statusCode).toBe(200);
-      expect(response.body.user.avatarUrl).toMatch(/^\/uploads\/.+\.jpg$/);
+      expect(response.body.user.avatarUrl).toMatch(/^\/uploads\/[0-9a-f-]{36}\.jpg$/);
       const saved = await User.findById(me.id);
       expect(saved.avatarUrl).toEqual(response.body.user.avatarUrl);
-      expect(fs.existsSync(fileFor(saved.avatarUrl))).toBe(true);
+      expect(fs.readFileSync(fileFor(saved.avatarUrl))).toEqual(smallImage);
     });
 
     test.each([
-      ["image/png", ".png"],
-      ["image/webp", ".webp"],
-    ])("accepts %s images", async (contentType, extension) => {
-      const response = await patchWithImage(smallImage, {
+      ["image/png", ".png", images.png],
+      ["image/webp", ".webp", images.webp],
+    ])("accepts %s images", async (contentType, extension, buffer) => {
+      const response = await patchWithImage(buffer, {
         filename: `avatar${extension}`,
         contentType,
       });
@@ -747,6 +772,59 @@ describe("/users", () => {
       expect(saved.avatarUrl).toBeUndefined();
     });
 
+    test.each([
+      ["image/jpeg", "fake.jpg", Buffer.from("not an image")],
+      ["image/png", "fake.png", images.jpeg],
+      ["image/webp", "fake.webp", images.png],
+    ])("rejects spoofed %s without leaving a file", async (contentType, filename, buffer) => {
+      const before = fs.readdirSync(uploadsDir).sort();
+      const response = await patchWithImage(buffer, { filename, contentType });
+      expect(response.statusCode).toBe(400);
+      expect(response.body.message).toBe("Invalid image content");
+      expect((await User.findById(me.id)).avatarUrl).toBeUndefined();
+      expect(fs.readdirSync(uploadsDir).sort()).toEqual(before);
+    });
+
+    test("keeps the old avatar and profile when a replacement is invalid", async () => {
+      const first = await patchWithImage(smallImage);
+      track(first.body.user?.avatarUrl);
+      expect(first.statusCode).toBe(200);
+      const before = fs.readdirSync(uploadsDir).sort();
+      const bad = await patchWithImage(images.png, { filename: "bad.png", contentType: "image/png",
+        fields: { bio: "a".repeat(161) } });
+      expect(bad.statusCode).toBe(400);
+      const saved = await User.findById(me.id);
+      expect(saved.avatarUrl).toBe(first.body.user.avatarUrl);
+      expect(saved.bio).toBe("Old bio");
+      expect(fs.readFileSync(fileFor(saved.avatarUrl))).toEqual(smallImage);
+      expect(fs.readdirSync(uploadsDir).sort()).toEqual(before);
+    });
+
+    test("cleans up a new file if the database update fails", async () => {
+      const before = fs.readdirSync(uploadsDir).sort();
+      const mock = jest.spyOn(User, "findOneAndUpdate").mockRejectedValueOnce(new Error("test write failure"));
+      try {
+        const response = await patchWithImage(smallImage);
+        expect(response.statusCode).toBe(500);
+        expect((await User.findById(me.id)).avatarUrl).toBeUndefined();
+        expect(fs.readdirSync(uploadsDir).sort()).toEqual(before);
+      } finally {
+        mock.mockRestore();
+      }
+    });
+
+    test("cleans up a losing avatar update if the profile changed concurrently", async () => {
+      const before = fs.readdirSync(uploadsDir).sort();
+      const mock = jest.spyOn(User, "findOneAndUpdate").mockResolvedValueOnce(null);
+      try {
+        const response = await patchWithImage(smallImage);
+        expect(response.statusCode).toBe(409);
+        expect(fs.readdirSync(uploadsDir).sort()).toEqual(before);
+      } finally {
+        mock.mockRestore();
+      }
+    });
+
     test("rejects an image over 2 MB", async () => {
       // 3 MB is under the 5 MB post limit, so this proves the avatar limit is 2 MB.
       const response = await patchWithImage(Buffer.alloc(3 * 1024 * 1024), {
@@ -762,7 +840,8 @@ describe("/users", () => {
 
     test("accepts an image just under 2 MB", async () => {
       const response = await patchWithImage(
-        Buffer.alloc(Math.floor(1.9 * 1024 * 1024)),
+        // Synthetic padding tests the size boundary, not image decoding.
+        Buffer.concat([images.png, Buffer.alloc(Math.floor(1.9 * 1024 * 1024) - images.png.length)]),
         { filename: "ok.png", contentType: "image/png" }
       );
       track(response.body.user?.avatarUrl);
@@ -792,12 +871,13 @@ describe("/users", () => {
       track(second.body.user?.avatarUrl);
 
       expect(second.statusCode).toBe(200);
+      expect(second.body.user.avatarUrl).not.toBe(first.body.user.avatarUrl);
       expect(fs.existsSync(firstFile)).toBe(false);
       expect(fs.existsSync(fileFor(second.body.user.avatarUrl))).toBe(true);
     });
 
     test("takes the file extension from the image type, not the file name", async () => {
-      const response = await patchWithImage(smallImage, {
+      const response = await patchWithImage(images.png, {
         filename: "evil.html",
         contentType: "image/png",
       });
@@ -814,7 +894,7 @@ describe("/users", () => {
         fs.readdirSync(uploadsDir).filter((name) => name.endsWith(".webp"));
       const before = webpFiles();
 
-      const response = await patchWithImage(smallImage, {
+      const response = await patchWithImage(images.webp, {
         filename: "avatar.webp",
         contentType: "image/webp",
         fields: { bio: "a".repeat(161) },
@@ -828,7 +908,7 @@ describe("/users", () => {
     const uploadsDir = path.join(__dirname, "../../uploads");
     const fileName = "test-remove-avatar.png";
     const filePath = path.join(uploadsDir, fileName);
-    const smallImage = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+    const smallImage = images.png;
     const extraFiles = [];
     let me;
     let token;
