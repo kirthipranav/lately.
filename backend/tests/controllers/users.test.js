@@ -1157,5 +1157,48 @@ describe("/users", () => {
       expect(usernames).toContain("alicef");
 
     })
+
+    //need to validate + escape input to test 
+
+  test("limits search results to 10 where matching users exceeds limit", async() => {
+    const manyUsers = [];
+    for (let i = 0; i < 20; i++) {
+      manyUsers.push({
+        email: `limit${i}@email.com`,
+        password: "limit-password",
+        username: `limit${i}`,
+        avatar: "🙂",
+      });
+    }
+    await User.insertMany(manyUsers);
+
+    const response = await searchUsers("limit");
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.users).toHaveLength(10)
+  })
+
+  test("does not include logged in user in search results", async() => {
+      const response = await searchUsers("viewer")
+      expect(response.statusCode).toBe(200);
+      expect (response.body.users).toEqual([])
+
+  })
+
+  test("responds with 400 when no search term is sent", async () => {
+    const response = await request(app)
+      .get("/users/search")
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(response.statusCode).toBe(400);
+  });
+
+  test("never returns the email or password", async () => {
+    const response = await searchUsers("ali");
+
+    const bodyText = JSON.stringify(response.body);
+    expect(bodyText).not.toContain("alice-s@email.com");
+    expect(bodyText).not.toContain("alice-password");
+  });
   })
 });
