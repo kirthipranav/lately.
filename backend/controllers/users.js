@@ -198,6 +198,11 @@ async function searchUsers(req, res) {
       return res.status(400).json({message: "Please enter a search"})
     }
 
+    //entry validation matching user model
+    if (typeof searchInput !== "string" || !/^\w{1,30}$/.test(searchInput)) {
+      return res.status(400).json({ message: "Please enter a valid search input" });
+    }
+
     // finds up to 10 users starting with input, ignoring case, excluding self
     const users = await User.find({
       username: { $regex: "^" + searchInput, $options: "i" },

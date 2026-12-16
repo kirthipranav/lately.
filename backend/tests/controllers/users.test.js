@@ -1200,5 +1200,25 @@ describe("/users", () => {
     expect(bodyText).not.toContain("alice-s@email.com");
     expect(bodyText).not.toContain("alice-password");
   });
+
+  test("responds with 400 if characters are not allowed in usernames", async () => {
+    const response = await searchUsers("a.*");
+
+    expect(response.statusCode).toBe(400);
+});
+
+  test("responds with 400 if exceeds cap of 30 characters", async () => {
+    const response = await searchUsers("a".repeat(31));
+
+    expect(response.statusCode).toBe(400);
+});
+
+  test("responds with 400 when the search input is not text", async () => {
+    const response = await request(app)
+      .get("/users/search?username[$ne]=x")
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(response.statusCode).toBe(400);
+  });
   })
 });
