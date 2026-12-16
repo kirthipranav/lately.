@@ -1111,4 +1111,51 @@ describe("/users", () => {
   
   });
   
+  describe("GET /users/:search ", () => {
+    let viewer;
+    let alice;
+    let bob;
+    let token;
+
+    beforeEach(async () => {
+
+      viewer = await new User({
+        email: "viewer-f@email.com",
+        password: "viewer-password",
+        username: "viewerf",
+        avatar: "🙂",
+      }).save();
+      alice = await new User({
+        email: "alice-f@email.com",
+        password: "alice-password",
+        username: "alicef",
+        avatar: "🦊",
+        followerCount: 3,
+        followingCount: 2,
+      }).save();
+      bob = await new User({
+        email: "bob-f@email.com",
+        password: "bob-password",
+        username: "bobf",
+        avatar: "🐼",
+      }).save();
+
+      token = createToken(viewer.id);
+    });
+
+  function searchUsers(searchInput) {
+    return request(app)
+    .get(`/users/search?username=${searchInput}`)
+    .set("Authorization", `Bearer ${token}`)
+    }  
+
+  test("returns correct user for partial search", async() => {
+      const response = await searchUsers("ali")
+
+      expect(response.statusCode).toBe(200);
+      const usernames = response.body.users.map((user) => user.username);
+      expect(usernames).toContain("alicef");
+
+    })
+  })
 });

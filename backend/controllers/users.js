@@ -225,6 +225,7 @@ const UsersController = {
   getProfile: getProfile,
   getPosts: getPosts,
   updateMe: updateMe,
+  searchUsers: searchUsers,
 };
 
 module.exports = UsersController;
