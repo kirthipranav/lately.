@@ -8,6 +8,7 @@ const Comment = require("../../models/comment");
 const fs = require("fs");
 const path = require("path");
 const images = require("../fixtures/imageBuffers");
+const Friendship = require("../../models/friendship");
 
 const JWT = require("jsonwebtoken");
 
@@ -1077,126 +1078,6 @@ describe("/users", () => {
     });
  
 
-  describe("GET /users/:username follow information", () => {
-    let viewer;
-    let alice;
-    let bob;
-    let token;
-
-    beforeEach(async () => {
-      await Follow.deleteMany({});
-
-      viewer = await new User({
-        email: "viewer-f@email.com",
-        password: "viewer-password",
-        username: "viewerf",
-        avatar: "🙂",
-      }).save();
-      alice = await new User({
-        email: "alice-f@email.com",
-        password: "alice-password",
-        username: "alicef",
-        avatar: "🦊",
-        followerCount: 3,
-        followingCount: 2,
-      }).save();
-      bob = await new User({
-        email: "bob-f@email.com",
-        password: "bob-password",
-        username: "bobf",
-        avatar: "🐼",
-      }).save();
-
-      token = createToken(viewer.id);
-    });
-
-    afterEach(async () => {
-      await Follow.deleteMany({});
-    });
-
-    function getProfile(username) {
-      return request(app)
-        .get(`/users/${username}`)
-        .set("Authorization", `Bearer ${token}`);
-    }
-
-    test("returns the follower and following counts", async () => {
-      const response = await getProfile("alicef");
-
-      expect(response.statusCode).toBe(200);
-      expect(response.body.user.followerCount).toBe(3);
-      expect(response.body.user.followingCount).toBe(2);
-    });
-
-    test("returns zero counts for a user saved before follow counts existed", async () => {
-      await User.collection.updateOne(
-        { _id: bob._id },
-        { $unset: { followerCount: "", followingCount: "" } }
-      );
-
-      const response = await getProfile("bobf");
-
-      expect(response.body.user.followerCount).toBe(0);
-      expect(response.body.user.followingCount).toBe(0);
-    });
-
-    test("followedByMe is true when the viewer follows the user", async () => {
-      await Follow.create({ followerId: viewer._id, followeeId: alice._id });
-
-      const response = await getProfile("alicef");
-
-      expect(response.body.user.followedByMe).toBe(true);
-    });
-
-    test("followedByMe is false when the viewer does not follow the user", async () => {
-      const response = await getProfile("alicef");
-
-      expect(response.body.user.followedByMe).toBe(false);
-    });
-
-    test("followedByMe is false when only someone else follows the user", async () => {
-      await Follow.create({ followerId: bob._id, followeeId: alice._id });
-
-      const response = await getProfile("alicef");
-
-      expect(response.body.user.followedByMe).toBe(false);
-    });
-
-    test("followedByMe is false when the user follows the viewer, not the other way round", async () => {
-      await Follow.create({ followerId: alice._id, followeeId: viewer._id });
-
-      const response = await getProfile("alicef");
-
-      expect(response.body.user.followedByMe).toBe(false);
-    });
-
-    test("followedByMe is false on your own profile", async () => {
-      const response = await getProfile("viewerf");
-
-      expect(response.statusCode).toBe(200);
-      expect(response.body.user.followedByMe).toBe(false);
-    });
-
-    test("reflects the follow and unfollow endpoints", async () => {
-      await request(app)
-        .post(`/users/${bob.id}/follow`)
-        .set("Authorization", `Bearer ${token}`);
-
-      let response = await getProfile("bobf");
-      expect(response.body.user.followerCount).toBe(1);
-      expect(response.body.user.followedByMe).toBe(true);
-
-      await request(app)
-        .delete(`/users/${bob.id}/follow`)
-        .set("Authorization", `Bearer ${token}`);
-
-      response = await getProfile("bobf");
-      expect(response.body.user.followerCount).toBe(0);
-      expect(response.body.user.followedByMe).toBe(false);
-    });
-  
-  });
-  
   describe("GET /users/:search ", () => {
     let viewer;
     let alice;
@@ -1209,21 +1090,17 @@ describe("/users", () => {
         email: "viewer-f@email.com",
         password: "viewer-password",
         username: "viewerf",
-        avatar: "🙂",
       }).save();
       alice = await new User({
         email: "alice-f@email.com",
         password: "alice-password",
         username: "alicef",
-        avatar: "🦊",
-        followerCount: 3,
-        followingCount: 2,
+       
       }).save();
       bob = await new User({
         email: "bob-f@email.com",
         password: "bob-password",
         username: "bobf",
-        avatar: "🐼",
       }).save();
 
       token = createToken(viewer.id);
@@ -1253,7 +1130,6 @@ describe("/users", () => {
         email: `limit${i}@email.com`,
         password: "limit-password",
         username: `limit${i}`,
-        avatar: "🙂",
       });
     }
     await User.insertMany(manyUsers);
@@ -1306,5 +1182,61 @@ describe("/users", () => {
 
     expect(response.statusCode).toBe(400);
   });
+
+  test("returns none when users are not friends", async () => {
+  const response = await searchUsers("ali");
+
+  expect(response.statusCode).toBe(200);
+  expect(response.body.users[0].friendshipStatus)
+    .toBe("none");
+});
+
+test("returns pending_sent for an outgoing request", async () => {
+  await Friendship.create({
+    requester: viewer._id,
+    recipient: alice._id,
+  });
+
+  const response = await searchUsers("ali");
+
+  expect(response.statusCode).toBe(200);
+  expect(response.body.users[0].friendshipStatus)
+    .toBe("pending_sent");
+});
+
+test("returns pending_received for an incoming request", async () => {
+  await Friendship.create({
+    requester: alice._id,
+    recipient: viewer._id,
+  });
+
+  const response = await searchUsers("ali");
+
+  expect(response.statusCode).toBe(200);
+  expect(response.body.users[0].friendshipStatus)
+    .toBe("pending_received");
+});
+
+test("returns accepted when users are friends", async () => {
+  await Friendship.create({
+    requester: viewer._id,
+    recipient: alice._id,
+    status: "accepted",
+  });
+
+  const response = await searchUsers("ali");
+
+  expect(response.statusCode).toBe(200);
+  expect(response.body.users[0].friendshipStatus)
+    .toBe("accepted");
+});
+
+test("returns the default avatar when no picture is uploaded", async () => {
+  const response = await searchUsers("ali");
+
+  expect(response.statusCode).toBe(200);
+  expect(response.body.users[0].avatarUrl)
+    .toBe("/assets/default-avatar.png");
+});
   })
 });

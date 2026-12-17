@@ -211,13 +211,24 @@ async function searchUsers(req, res) {
       username: { $regex: "^" + searchInput, $options: "i" },
       _id: { $ne: req.user_id },
     })
-      .select("username displayName avatar avatarUrl")
+      .select("username displayName avatarUrl")
       .limit(10)
       .lean();
 
+      const usersWithStatus = await Promise.all(
+        users.map(async (user) => ({
+          ...user,
+          avatarUrl: avatarUrlOrDefault(user.avatarUrl),
+          friendshipStatus: await getFriendshipStatus(
+            req.user_id,
+            user._id
+    ),
+  }))
+);
+
     const newToken = generateToken(req.user_id);
     res.status(200).json({
-      users: users,
+      users: usersWithStatus,
       token: newToken,
     });
 
