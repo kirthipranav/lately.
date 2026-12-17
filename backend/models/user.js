@@ -25,6 +25,10 @@ const UserSchema = new mongoose.Schema({
     type: String,
     default: DEFAULT_AVATAR_URL
   },
+  tokenVersion: {
+    type: Number,
+    default: 0
+  },
 });
 
 UserSchema.pre("save", async function () {

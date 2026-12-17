@@ -127,3 +127,105 @@ describe("/tokens", () => {
     expect(response.body.token).toBeUndefined();
   });
 });
+
+describe("DELETE /tokens", () => {
+  let token;
+  let otherDeviceToken;
+
+  beforeEach(async () => {
+    await User.deleteMany({});
+    await new User({
+      email: "logout@test.com",
+      password: "12345678",
+      username: "logoutuser",
+    }).save();
+
+    const login = () =>
+      supertest(app)
+        .post("/tokens")
+        .send({ email: "logout@test.com", password: "12345678" });
+    token = (await login()).body.token;
+    otherDeviceToken = (await login()).body.token;
+  });
+
+  afterAll(async () => {
+    await User.deleteMany({});
+  });
+
+  const getPosts = (authToken) =>
+    supertest(app).get("/posts").set("Authorization", `Bearer ${authToken}`);
+  const logout = (authToken) =>
+    supertest(app).delete("/tokens").set("Authorization", `Bearer ${authToken}`);
+
+  test("responds with 200", async () => {
+    const response = await logout(token);
+
+    expect(response.status).toEqual(200);
+    expect(response.body.message).toEqual("Logged out");
+    expect(response.body.token).toBeUndefined();
+  });
+
+  test("the token no longer works after logging out", async () => {
+    expect((await getPosts(token)).status).toEqual(200);
+
+    await logout(token);
+
+    const response = await getPosts(token);
+    expect(response.status).toEqual(401);
+    expect(response.body.token).toBeUndefined();
+  });
+
+  test("logs out every device", async () => {
+    await logout(token);
+
+    expect((await getPosts(otherDeviceToken)).status).toEqual(401);
+  });
+
+  test("a refreshed token from before logging out also stops working", async () => {
+    const refreshedToken = (await getPosts(token)).body.token;
+
+    await logout(token);
+
+    expect((await getPosts(refreshedToken)).status).toEqual(401);
+  });
+
+  test("logging in again gives a working token", async () => {
+    await logout(token);
+
+    const login = await supertest(app)
+      .post("/tokens")
+      .send({ email: "logout@test.com", password: "12345678" });
+
+    expect(login.status).toEqual(201);
+    expect((await getPosts(login.body.token)).status).toEqual(200);
+  });
+
+  test("tokens refreshed after logging in again keep working", async () => {
+    await logout(token);
+    const login = await supertest(app)
+      .post("/tokens")
+      .send({ email: "logout@test.com", password: "12345678" });
+
+    const refreshedToken = (await getPosts(login.body.token)).body.token;
+
+    expect((await getPosts(refreshedToken)).status).toEqual(200);
+  });
+
+  test("a logged-out token cannot log out again", async () => {
+    await logout(token);
+
+    expect((await logout(token)).status).toEqual(401);
+  });
+
+  test("responds with 401 when there is no token", async () => {
+    const response = await supertest(app).delete("/tokens");
+
+    expect(response.status).toEqual(401);
+  });
+
+  test("responds with 401 when the user no longer exists", async () => {
+    await User.deleteMany({});
+
+    expect((await logout(token)).status).toEqual(401);
+  });
+});
