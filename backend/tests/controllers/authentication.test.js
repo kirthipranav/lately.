@@ -229,3 +229,58 @@ describe("DELETE /tokens", () => {
     expect((await logout(token)).status).toEqual(401);
   });
 });
+
+describe("requests with a token for a missing user", () => {
+  const JWT = require("jsonwebtoken");
+  const { generateToken } = require("../../lib/token");
+
+  afterEach(async () => {
+    await User.deleteMany({});
+  });
+
+  test("are rejected once the user has been deleted", async () => {
+    const user = await new User({
+      email: "deleted@test.com",
+      password: "12345678",
+      username: "deleteduser",
+    }).save();
+    const token = generateToken(user.id);
+    await User.deleteMany({});
+
+    const response = await supertest(app)
+      .get("/posts")
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(response.status).toEqual(401);
+    expect(response.body.message).toEqual("User not found");
+    expect(response.body.posts).toBeUndefined();
+  });
+
+  test("are rejected when the token's user id is not a valid id", async () => {
+    const token = JWT.sign({ sub: "not-an-id" }, process.env.JWT_SECRET, { expiresIn: "5m" });
+
+    const response = await supertest(app)
+      .get("/posts")
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(response.status).toEqual(401);
+    expect(response.body.posts).toBeUndefined();
+  });
+
+  test("cannot create comments", async () => {
+    const user = await new User({
+      email: "ghost@test.com",
+      password: "12345678",
+      username: "ghostuser",
+    }).save();
+    const token = generateToken(user.id);
+    await User.deleteMany({});
+
+    const response = await supertest(app)
+      .post("/posts/507f1f77bcf86cd799439011/comments")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ content: "hello" });
+
+    expect(response.status).toEqual(401);
+  });
+});
