@@ -7,13 +7,13 @@ const request = require("supertest");
 const app = require("../../app");
 const Post = require("../../models/post");
 const User = require("../../models/user");
-const { generateToken } = require("../../lib/token");
+const { generateToken, decodeToken } = require("../../lib/token");
 const storage = require("../../lib/postImageStorage");
 const { attachPostImages } = require("../fixtures/postImages");
 const images = require("../fixtures/imageBuffers");
 
 describe("Dual-image upload route (mocked database)", () => {
-  let user, token, saved, before;
+  let user, otherUser, token, saved, before;
   const files = async () => (await fs.readdir(storage.privatePostsDir).catch(err => {
     if (err.code === "ENOENT") return [];
     throw err;
@@ -26,9 +26,20 @@ describe("Dual-image upload route (mocked database)", () => {
     user = {
       _id: new mongoose.Types.ObjectId(), username: "tester",
       email: "private@example.com", password: "private-password",
+      tokenVersion: 3,
     };
-    token = generateToken(user._id);
-    jest.spyOn(User, "findById").mockResolvedValue(user);
+    otherUser = { _id: new mongoose.Types.ObjectId(), tokenVersion: 0 };
+    token = generateToken(user._id, user.tokenVersion);
+    // Mongoose queries are both awaitable and chainable. Authentication uses
+    // findById().select("tokenVersion").lean(); createPost awaits findById().
+    jest.spyOn(User, "findById").mockImplementation(id => {
+      const found = [user, otherUser].find(account => String(account._id) === String(id)) || null;
+      return Object.assign(Promise.resolve(found), {
+        select: () => ({
+          lean: async () => found ? { tokenVersion: found.tokenVersion } : null,
+        }),
+      });
+    });
     jest.spyOn(Post.prototype, "save").mockImplementation(async function () {
       this.createdAt = new Date();
       saved = this;
@@ -49,6 +60,7 @@ describe("Dual-image upload route (mocked database)", () => {
     const result = await attachPostImages(postRequest().field("caption", "test"));
     expect(result.status).toBe(201);
     expect(result.body.content).toBe("test");
+    expect(decodeToken(result.body.token).ver).toBe(user.tokenVersion);
     expect(result.body.author).not.toHaveProperty("password");
     expect(result.body.author).not.toHaveProperty("email");
     expect(await files()).toHaveLength(before.length + 2);
@@ -60,12 +72,12 @@ describe("Dual-image upload route (mocked database)", () => {
         filter.$or.some(condition => Object.entries(condition).every(([key, value]) => saved[key] === value))
         ? { _id: saved._id } : null,
     }));
-    const owner = await request(app).get(saved.frontImageUrl).set("Authorization", `Bearer ${token}`);
+    const owner = await request(app).get(saved.frontImageUrl).set("Authorization", `Bearer ${result.body.token}`);
     expect(owner.status).toBe(200);
     expect(owner.headers["content-type"]).toMatch(/image\/jpeg/);
     expect(owner.headers["cache-control"]).toBe("private, no-store");
     expect((await request(app).get(saved.frontImageUrl)).status).toBe(401);
-    const other = generateToken(new mongoose.Types.ObjectId());
+    const other = generateToken(otherUser._id, otherUser.tokenVersion);
     expect((await request(app).get(saved.frontImageUrl).set("Authorization", `Bearer ${other}`)).status).toBe(404);
     expect((await request(app).get("/uploads/private-posts/" + path.basename(saved.frontImageUrl))).status).toBe(404);
     expect((await request(app).get("/uploads/private-posts%2F" + path.basename(saved.frontImageUrl))).status).toBe(404);
@@ -97,6 +109,24 @@ describe("Dual-image upload route (mocked database)", () => {
   test("rejects unauthenticated uploads before processing", async () => {
     expect((await attachPostImages(request(app).post("/posts"))).status).toBe(401);
     expect(User.findById).not.toHaveBeenCalled();
+  });
+
+  test("rejects revoked tokens before uploading any images", async () => {
+    const revokedToken = generateToken(user._id, user.tokenVersion - 1);
+    const response = await attachPostImages(request(app).post("/posts")
+      .set("Authorization", `Bearer ${revokedToken}`));
+    expect(response.status).toBe(401);
+    expect(Post.prototype.save).not.toHaveBeenCalled();
+    expect(await files()).toEqual(before);
+  });
+
+  test("rejects a validly signed token for a missing user", async () => {
+    const missingToken = generateToken(new mongoose.Types.ObjectId(), 0);
+    const response = await attachPostImages(request(app).post("/posts")
+      .set("Authorization", `Bearer ${missingToken}`));
+    expect(response.status).toBe(401);
+    expect(Post.prototype.save).not.toHaveBeenCalled();
+    expect(await files()).toEqual(before);
   });
 
   test("deletes uploaded files if database save fails", async () => {

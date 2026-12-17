@@ -18,7 +18,7 @@ async function createComment(req, res) {
     await comment.save();
     await comment.populate("author", "username displayName avatarUrl");
 
-    const newToken = generateToken(req.user_id);
+    const newToken = generateToken(req.user_id, req.token_version);
     res.status(201).json({
       message: "Comment created",
       comment: { ...comment.toJSON(), author: withDefaultAvatar(comment.author) },

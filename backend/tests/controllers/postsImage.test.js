@@ -4,7 +4,7 @@ const path = require("node:path");
 const app = require("../../app");
 const Post = require("../../models/post");
 const User = require("../../models/user");
-const { generateToken } = require("../../lib/token");
+const { generateToken, decodeToken } = require("../../lib/token");
 const storage = require("../../lib/postImageStorage");
 const images = require("../fixtures/imageBuffers");
 const { attachPostImages, cleanupPostImages } = require("../fixtures/postImages");
@@ -12,16 +12,17 @@ const { attachPostImages, cleanupPostImages } = require("../fixtures/postImages"
 require("../mongodb_helper");
 
 describe("POST /posts with dual-image uploads", () => {
-  let token, otherToken;
+  let token, otherToken, owner;
   beforeAll(async () => {
-    const user = await User.create({
+    owner = await User.create({
       username: "testuser", email: "test@example.com", password: "Password123!",
+      tokenVersion: 3,
     });
     const other = await User.create({
       username: "otheruser", email: "other@example.com", password: "Password123!",
     });
-    token = generateToken(user._id);
-    otherToken = generateToken(other._id);
+    token = generateToken(owner._id, owner.tokenVersion);
+    otherToken = generateToken(other._id, other.tokenVersion);
   });
 
   afterEach(async () => {
@@ -58,6 +59,7 @@ describe("POST /posts with dual-image uploads", () => {
     const response = await attachPostImages(postRequest().field("caption", "My day"));
     expect(response.status).toBe(201);
     expect(response.body.content).toBe("My day");
+    expect(decodeToken(response.body.token).ver).toBe(owner.tokenVersion);
     expect(response.body.frontImageUrl).toMatch(/^\/posts\/.+\/images\/.+\.jpg$/);
     expect(response.body.backImageUrl).toMatch(/^\/posts\/.+\/images\/.+\.png$/);
     expect(response.body).not.toHaveProperty("imageUrl");
@@ -66,7 +68,7 @@ describe("POST /posts with dual-image uploads", () => {
     expect(saved.backImageUrl).toBe(response.body.backImageUrl);
     for (const url of [saved.frontImageUrl, saved.backImageUrl]) {
       expect((await fs.stat(storage.postImagePath(url))).size).toBeGreaterThan(0);
-      const authorised = await request(app).get(url).set("Authorization", `Bearer ${token}`);
+      const authorised = await request(app).get(url).set("Authorization", `Bearer ${response.body.token}`);
       expect(authorised.status).toBe(200);
       expect(authorised.headers["cache-control"]).toBe("private, no-store");
       expect((await request(app).get(url)).status).toBe(401);
@@ -128,6 +130,12 @@ describe("POST /posts with dual-image uploads", () => {
 
   test("rejects unauthenticated uploads", async () => {
     await rejectsWithoutFiles(attachPostImages(request(app).post("/posts")), 401);
+  });
+
+  test("rejects an upload with a revoked token without saving images", async () => {
+    const revokedToken = generateToken(owner._id, owner.tokenVersion - 1);
+    await rejectsWithoutFiles(attachPostImages(request(app).post("/posts")
+      .set("Authorization", `Bearer ${revokedToken}`)), 401);
   });
 
   test("cleans up both files when saving the post fails", async () => {

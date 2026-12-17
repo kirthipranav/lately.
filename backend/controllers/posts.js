@@ -19,7 +19,7 @@ async function getAllPosts(req, res) {
       })
     .lean();
 
-      const token = generateToken(req.user_id);
+    const token = generateToken(req.user_id, req.token_version);
       res.status(200).json({ posts: posts.map(withPostAvatars), token: token, user_id: req.user_id });
   }catch (err) {
       console.error(err);
@@ -67,7 +67,7 @@ async function createPost(req, res) {
     post.backImageUrl = imageStorage.newPostImageUrl(post.id, back.extension);
     await post.validate();
 
-    const newToken = generateToken(req.user_id);
+    const newToken = generateToken(req.user_id, req.token_version);
     const author = withDefaultAvatar({
       _id: currentUser._id,
       username: currentUser.username,
@@ -165,7 +165,7 @@ async function createVote(req, res) {
       }
     ;
     }
-    const newToken = generateToken(req.user_id)
+    const newToken = generateToken(req.user_id, req.token_version)
     await post.save();
     res.status(201).json({ 
       message: "Vote sent",
