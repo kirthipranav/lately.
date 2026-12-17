@@ -20,17 +20,33 @@ async function countAcceptedFriends(userId) {
   return Friendship.countDocuments(acceptedFilter(userId));
 }
 
-// Direction is relative to the viewer, not the profile owner.
-async function getFriendshipStatus(viewerId, otherId) {
+// Direction is relative to the viewer, not the profile owner. Include the
+// relationship ID so the viewer can act directly from the profile.
+async function getFriendshipDetails(viewerId, otherId) {
   const pairKey = Friendship.pairKeyFor(viewerId, otherId);
   const [first, second] = pairKey.split(":");
-  if (first === second) return "self";
+  if (first === second) {
+    return { friendshipId: null, friendshipStatus: "self" };
+  }
 
   const friendship = await Friendship.findOne({ pairKey })
-    .select("requester status").lean();
-  if (!friendship) return "none";
-  if (friendship.status === "accepted") return "accepted";
-  return friendship.requester.equals(viewerId) ? "pending_sent" : "pending_received";
+    .select("_id requester status").lean();
+  if (!friendship) {
+    return { friendshipId: null, friendshipStatus: "none" };
+  }
+
+  return {
+    friendshipId: friendship._id,
+    friendshipStatus: friendship.status === "accepted" ? "accepted" :
+      friendship.requester.equals(viewerId) ? "pending_sent" : "pending_received",
+  };
 }
 
-module.exports = { getAcceptedFriendIds, countAcceptedFriends, getFriendshipStatus };
+// Preserve the existing string-returning helper for search and other callers.
+async function getFriendshipStatus(viewerId, otherId) {
+  return (await getFriendshipDetails(viewerId, otherId)).friendshipStatus;
+}
+
+module.exports = {
+  getAcceptedFriendIds, countAcceptedFriends, getFriendshipStatus, getFriendshipDetails,
+};

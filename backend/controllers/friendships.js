@@ -31,7 +31,7 @@ function relationshipSummary(friendship, viewerId) {
 }
 
 function reply(req, res, status, body) {
-  return res.status(status).json({ ...body, token: generateToken(req.user_id) });
+  return res.status(status).json({ ...body, token: generateToken(req.user_id, req.token_version) });
 }
 
 // Keep the same error envelope as the existing protected API. Check the
