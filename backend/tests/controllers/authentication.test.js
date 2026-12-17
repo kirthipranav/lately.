@@ -1,3 +1,4 @@
+const { DEFAULT_AVATAR_URL } = require("../../lib/defaultAvatar");
 const app = require("../../app");
 const supertest = require("supertest");
 require("../mongodb_helper");
@@ -9,7 +10,6 @@ describe("/tokens", () => {
       email: "auth-test@test.com",
       password: "12345678",
       username: "authtest",
-      avatar: "🙂",
     });
 
     // We need to use `await` so that the "beforeAll" setup function waits for
@@ -60,7 +60,6 @@ describe("/tokens", () => {
       email: "auth-url@test.com",
       password: "12345678",
       username: "authurl",
-      avatar: "🙂",
       avatarUrl: "https://example.com/avatars/authurl.png",
     }).save();
 
@@ -74,13 +73,14 @@ describe("/tokens", () => {
     );
   });
 
-  test("does not return an avatarUrl when the user has none", async () => {
+  test("returns the default avatar when the user has no uploaded picture", async () => {
     const response = await supertest(app)
       .post("/tokens")
       .send({ email: "auth-test@test.com", password: "12345678" });
 
     expect(response.status).toEqual(201);
-    expect(response.body.avatarUrl).toBeUndefined();
+    expect(response.body.avatarUrl).toBe(DEFAULT_AVATAR_URL);
+    expect(response.body).not.toHaveProperty("avatar");
   });
 
   test("never returns the email or password", async () => {
@@ -90,5 +90,40 @@ describe("/tokens", () => {
 
     expect(response.body).not.toHaveProperty("email");
     expect(response.body).not.toHaveProperty("password");
+  });
+
+  test("a user who signed up through POST /users can log in", async () => {
+    await supertest(app).post("/users").send({
+      email: "signup-login@test.com",
+      password: "my-password",
+      username: "signuplogin",
+    });
+
+    const response = await supertest(app)
+      .post("/tokens")
+      .send({ email: "signup-login@test.com", password: "my-password" });
+
+    expect(response.status).toEqual(201);
+    expect(response.body.token).toBeDefined();
+  });
+
+  test("the stored hash itself does not work as a password", async () => {
+    const user = await User.findOne({ email: "auth-test@test.com" });
+
+    const response = await supertest(app)
+      .post("/tokens")
+      .send({ email: "auth-test@test.com", password: user.password });
+
+    expect(response.status).toEqual(401);
+    expect(response.body.token).toBeUndefined();
+  });
+
+  test("doesn't return a token when no password is given", async () => {
+    const response = await supertest(app)
+      .post("/tokens")
+      .send({ email: "auth-test@test.com" });
+
+    expect(response.status).toEqual(401);
+    expect(response.body.token).toBeUndefined();
   });
 });

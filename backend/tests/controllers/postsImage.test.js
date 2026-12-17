@@ -19,7 +19,6 @@ describe("POST /posts with image uploads", () => {
       username: "testuser",
       email: "test@example.com",
       password: "Password123!",
-      avatar: "🙂",
     });
     token = generateToken(testUser._id);
   });
