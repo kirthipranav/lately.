@@ -170,32 +170,4 @@ describe("User model", () => {
       expect(users[0].bio).toHaveLength(160);
     });
   });
-    describe("follow counts", () => {
-    const validUser = (overrides = {}) => ({
-      email: "someone@example.com",
-      password: "password",
-      username: "username",
-      ...overrides,
-    });
-
-    it("defaults followerCount and followingCount to 0", async () => {
-      await new User(validUser()).save();
-
-      const users = await User.find();
-      expect(users[0].followerCount).toEqual(0);
-      expect(users[0].followingCount).toEqual(0);
-    });
-
-    it("rejects a negative followerCount", async () => {
-      const user = new User(validUser({ followerCount: -1 }));
-
-      await expect(user.save()).rejects.toThrow(/followerCount/);
-    });
-
-    it("rejects a negative followingCount", async () => {
-      const user = new User(validUser({ followingCount: -1 }));
-
-      await expect(user.save()).rejects.toThrow(/followingCount/);
-    });
-  });
 });

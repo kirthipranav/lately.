@@ -25,16 +25,6 @@ const UserSchema = new mongoose.Schema({
     type: String,
     default: DEFAULT_AVATAR_URL
   },
-  followerCount: {
-    type: Number,
-    default: 0,
-    min: [0, "followerCount cannot be negative"]
-  },
-  followingCount: {
-    type: Number,
-    default: 0,
-    min: [0, "followingCount cannot be negative"]
-  }
 });
 
 UserSchema.pre("save", async function () {

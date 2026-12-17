@@ -3,7 +3,7 @@ const User = require("../models/user");
 const { generateToken } = require("../lib/token");
 const Post = require("../models/post");
 const { saveAvatar, removeAvatarFile } = require("../lib/avatarStorage");
-const Follow = require("../models/follow");
+const { countAcceptedFriends, getFriendshipStatus } = require("../lib/friendships");
 
 async function create(req, res) {
   const email = req.body.email;
@@ -42,19 +42,17 @@ async function getProfile(req, res) {
     const user = await User.findOne({
       username: req.params.username,
     }).select(
-      "username displayName bio avatarUrl followerCount followingCount"
+      "username displayName bio avatarUrl"
     );
 
     if (!user) {
       return res.status(404).json({ message: "User not found" });
     }
 
-    // Does the logged-in viewer follow this user? (Never true for yourself,
-    // because following yourself is rejected.)
-    const followedByMe = await Follow.exists({
-      followerId: req.user_id,
-      followeeId: user._id,
-    });
+    const [friendCount, friendshipStatus] = await Promise.all([
+      countAcceptedFriends(user._id),
+      getFriendshipStatus(req.user_id, user._id),
+    ]);
 
     const newToken = generateToken(req.user_id);
     res.status(200).json({
@@ -65,9 +63,8 @@ async function getProfile(req, res) {
         bio: user.bio,
         avatarUrl: avatarUrlOrDefault(user.avatarUrl),
         joinedAt: user._id.getTimestamp(),
-        followerCount: user.followerCount || 0,
-        followingCount: user.followingCount || 0,
-        followedByMe: Boolean(followedByMe),
+        friendCount,
+        friendshipStatus,
       },
       token: newToken,
     });

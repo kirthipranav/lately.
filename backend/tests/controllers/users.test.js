@@ -7,7 +7,6 @@ const Post = require("../../models/post");
 const Comment = require("../../models/comment");
 const fs = require("fs");
 const path = require("path");
-const Follow = require("../../models/follow");
 const images = require("../fixtures/imageBuffers");
 
 const JWT = require("jsonwebtoken");
@@ -584,8 +583,6 @@ describe("/users", () => {
       expect(response.body.user).not.toHaveProperty("password");
       const saved = await User.findById(me.id);
       expect(saved.username).toBe("meuser");
-      expect(saved.followerCount).toBe(0);
-      expect(saved.followingCount).toBe(0);
       expect((await User.findById(other.id)).displayName).toBe("Other Name");
     });
 
@@ -1078,122 +1075,4 @@ describe("/users", () => {
 
     
     });
- 
-
-  describe("GET /users/:username follow information", () => {
-    let viewer;
-    let alice;
-    let bob;
-    let token;
-
-    beforeEach(async () => {
-      await Follow.deleteMany({});
-
-      viewer = await new User({
-        email: "viewer-f@email.com",
-        password: "viewer-password",
-        username: "viewerf",
-      }).save();
-      alice = await new User({
-        email: "alice-f@email.com",
-        password: "alice-password",
-        username: "alicef",
-        followerCount: 3,
-        followingCount: 2,
-      }).save();
-      bob = await new User({
-        email: "bob-f@email.com",
-        password: "bob-password",
-        username: "bobf",
-      }).save();
-
-      token = createToken(viewer.id);
-    });
-
-    afterEach(async () => {
-      await Follow.deleteMany({});
-    });
-
-    function getProfile(username) {
-      return request(app)
-        .get(`/users/${username}`)
-        .set("Authorization", `Bearer ${token}`);
-    }
-
-    test("returns the follower and following counts", async () => {
-      const response = await getProfile("alicef");
-
-      expect(response.statusCode).toBe(200);
-      expect(response.body.user.followerCount).toBe(3);
-      expect(response.body.user.followingCount).toBe(2);
-    });
-
-    test("returns zero counts for a user saved before follow counts existed", async () => {
-      await User.collection.updateOne(
-        { _id: bob._id },
-        { $unset: { followerCount: "", followingCount: "" } }
-      );
-
-      const response = await getProfile("bobf");
-
-      expect(response.body.user.followerCount).toBe(0);
-      expect(response.body.user.followingCount).toBe(0);
-    });
-
-    test("followedByMe is true when the viewer follows the user", async () => {
-      await Follow.create({ followerId: viewer._id, followeeId: alice._id });
-
-      const response = await getProfile("alicef");
-
-      expect(response.body.user.followedByMe).toBe(true);
-    });
-
-    test("followedByMe is false when the viewer does not follow the user", async () => {
-      const response = await getProfile("alicef");
-
-      expect(response.body.user.followedByMe).toBe(false);
-    });
-
-    test("followedByMe is false when only someone else follows the user", async () => {
-      await Follow.create({ followerId: bob._id, followeeId: alice._id });
-
-      const response = await getProfile("alicef");
-
-      expect(response.body.user.followedByMe).toBe(false);
-    });
-
-    test("followedByMe is false when the user follows the viewer, not the other way round", async () => {
-      await Follow.create({ followerId: alice._id, followeeId: viewer._id });
-
-      const response = await getProfile("alicef");
-
-      expect(response.body.user.followedByMe).toBe(false);
-    });
-
-    test("followedByMe is false on your own profile", async () => {
-      const response = await getProfile("viewerf");
-
-      expect(response.statusCode).toBe(200);
-      expect(response.body.user.followedByMe).toBe(false);
-    });
-
-    test("reflects the follow and unfollow endpoints", async () => {
-      await request(app)
-        .post(`/users/${bob.id}/follow`)
-        .set("Authorization", `Bearer ${token}`);
-
-      let response = await getProfile("bobf");
-      expect(response.body.user.followerCount).toBe(1);
-      expect(response.body.user.followedByMe).toBe(true);
-
-      await request(app)
-        .delete(`/users/${bob.id}/follow`)
-        .set("Authorization", `Bearer ${token}`);
-
-      response = await getProfile("bobf");
-      expect(response.body.user.followerCount).toBe(0);
-      expect(response.body.user.followedByMe).toBe(false);
-    });
-  
-  });
 });
