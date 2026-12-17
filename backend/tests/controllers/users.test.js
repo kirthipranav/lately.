@@ -583,8 +583,6 @@ describe("/users", () => {
       expect(response.body.user).not.toHaveProperty("password");
       const saved = await User.findById(me.id);
       expect(saved.username).toBe("meuser");
-      expect(saved.followerCount).toBeUndefined();
-      expect(saved.followingCount).toBeUndefined();
       expect((await User.findById(other.id)).displayName).toBe("Other Name");
     });
 

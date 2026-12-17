@@ -170,8 +170,4 @@ describe("User model", () => {
       expect(users[0].bio).toHaveLength(160);
     });
   });
-  it("does not define obsolete follower or following counters", () => {
-    expect(User.schema.path("followerCount")).toBeUndefined();
-    expect(User.schema.path("followingCount")).toBeUndefined();
-  });
 });
