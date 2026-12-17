@@ -21,7 +21,7 @@ async function getAllPosts(req, res) {
 
       
 
-      const token = generateToken(req.user_id);
+      const token = generateToken(req.user_id, req.token_version);
       res.status(200).json({ posts: posts.map(withPostAvatars), token: token, user_id: req.user_id });
   }catch (err) {
       console.error(err);
@@ -63,7 +63,7 @@ async function createPost(req, res) {
     await post.save();
     await post.populate("author", "username displayName avatarUrl");
     const createdAt = post.createdAt;
-    const newToken = generateToken(req.user_id);
+    const newToken = generateToken(req.user_id, req.token_version);
     res.status(201).json(
       {
         message: "Post created",
@@ -109,7 +109,7 @@ async function createVote(req, res) {
       }
     ;
     }
-    const newToken = generateToken(req.user_id)
+    const newToken = generateToken(req.user_id, req.token_version)
     await post.save();
     res.status(201).json({ 
       message: "Vote sent",

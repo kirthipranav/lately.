@@ -1,6 +1,16 @@
 const { generateToken, decodeToken } = require("../../lib/token");
 
 describe("TokenGenerator", () => {
+  describe("token version", () => {
+    test("includes the given token version", () => {
+      expect(decodeToken(generateToken(1, 3)).ver).toEqual(3);
+    });
+
+    test("uses version 0 when none is given", () => {
+      expect(decodeToken(generateToken(1)).ver).toEqual(0);
+    });
+  });
+
   describe("jsonwebtoken", () => {
     test("returns a token containing user_id that is valid for 7 days", () => {
       const id_1 = 1;
