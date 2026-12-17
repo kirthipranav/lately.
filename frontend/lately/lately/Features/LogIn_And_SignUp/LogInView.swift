@@ -12,6 +12,19 @@ struct LogInView: View {
 
     
     var body: some View {
+        
+        // Welcome text
+        VStack {
+            HStack {
+                Spacer()
+
+                Text("WELCOME BACK")
+                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            }
+            .padding(.horizontal, Theme.Spacing.l)
+        }
+        
         ZStack(alignment: .top) {
 
             // Heading, subtitle, email and password
