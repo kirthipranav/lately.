@@ -3,7 +3,7 @@ const User = require("../models/user");
 const { generateToken } = require("../lib/token");
 const Post = require("../models/post");
 const { saveAvatar, removeAvatarFile } = require("../lib/avatarStorage");
-const { countAcceptedFriends, getFriendshipStatus } = require("../lib/friendships");
+const { countAcceptedFriends, getFriendshipDetails } = require("../lib/friendships");
 
 async function create(req, res) {
   const email = req.body.email;
@@ -49,12 +49,12 @@ async function getProfile(req, res) {
       return res.status(404).json({ message: "User not found" });
     }
 
-    const [friendCount, friendshipStatus] = await Promise.all([
+    const [friendCount, friendship] = await Promise.all([
       countAcceptedFriends(user._id),
-      getFriendshipStatus(req.user_id, user._id),
+      getFriendshipDetails(req.user_id, user._id),
     ]);
 
-    const newToken = generateToken(req.user_id);
+    const newToken = generateToken(req.user_id, req.token_version);
     res.status(200).json({
       user: {
         _id: user._id,
@@ -64,7 +64,7 @@ async function getProfile(req, res) {
         avatarUrl: avatarUrlOrDefault(user.avatarUrl),
         joinedAt: user._id.getTimestamp(),
         friendCount,
-        friendshipStatus,
+        ...friendship,
       },
       token: newToken,
     });
@@ -95,7 +95,7 @@ async function getPosts(req, res) {
       .lean();
 
 
-    const newToken = generateToken(req.user_id);
+    const newToken = generateToken(req.user_id, req.token_version);
     res.status(200).json({
       posts: posts.map(withPostAvatars),
       token: newToken,
@@ -169,7 +169,7 @@ async function updateMe(req, res) {
     // Only remove the old image after the new database reference is saved.
     if (req.file || removeAvatar) await removeAvatarFile(previousAvatarUrl);
 
-    const newToken = generateToken(req.user_id);
+    const newToken = generateToken(req.user_id, req.token_version);
     res.status(200).json({
       user: {
         _id: user._id,
