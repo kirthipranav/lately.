@@ -3,6 +3,7 @@ require("dotenv").config();
 
 const app = require("./app.js");
 const Friendship = require("./models/friendship");
+const Reaction = require("./models/reaction");
 const { connectToDatabase } = require("./db/db.js");
 
 function listenForRequests() {
@@ -13,8 +14,8 @@ function listenForRequests() {
 }
 
 connectToDatabase().then(async () => {
-  // Do not serve requests until the unique pair index is ready.
-  await Friendship.init();
+  // Do not serve requests until both unique indexes are ready.
+  await Promise.all([Friendship.init(), Reaction.init()]);
   listenForRequests();
 }).catch((error) => {
   console.error("Backend startup failed", error);

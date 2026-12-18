@@ -1,4 +1,5 @@
-const { withDefaultAvatar, withPostAvatars } = require("../lib/defaultAvatar");
+const { withDefaultAvatar } = require("../lib/defaultAvatar");
+const { withPostInteractions } = require("../lib/postInteractions");
 const Post = require("../models/post");
 const { generateToken } = require("../lib/token");
 const User = require("../models/user");
@@ -6,26 +7,21 @@ const Vote = require("../models/votes");
 
 
 async function getAllPosts(req, res) {
-  
   try {
     const posts = await Post.find()
-    .sort({ createdAt: -1 })
-    .populate("author", "username displayName avatarUrl")
-    .populate({
-        path: "comments",
-        populate: { path: "author", select: "username displayName avatarUrl" },
-      })
-    .lean();
+      .sort({ createdAt: -1 })
+      .populate("author", "username displayName avatarUrl")
+      .lean();
 
-      const postIds = posts.map((post) => post._id);
-
-      
-
-      const token = generateToken(req.user_id, req.token_version);
-      res.status(200).json({ posts: posts.map(withPostAvatars), token: token, user_id: req.user_id });
-  }catch (err) {
-      console.error(err);
-      res.status(500).json({ message: err.message });
+    const token = generateToken(req.user_id, req.token_version);
+    res.status(200).json({
+      posts: await withPostInteractions(posts, req.user_id),
+      token,
+      user_id: req.user_id,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Could not load posts." });
   }
 }
 
