@@ -70,8 +70,8 @@ async function withPostInteractions(posts, viewerId) {
         ...post,
         canInteract: false,
         comments: [],
-        commentCount: null,
-        reactionCounts: null,
+        commentCount: 0,
+        reactionCounts: emptyReactionCounts(),
         viewerReaction: null,
       });
     }

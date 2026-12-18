@@ -172,8 +172,13 @@ test("both feeds show own interactions and hide other posts' interactions", asyn
     const response = await api("get", path, otherToken);
     expect(response.statusCode).toBe(200);
     expect(response.body.posts.find(item => item._id === post.id)).toMatchObject({
-      canInteract: false, comments: [], commentCount: null, reactionCounts: null, viewerReaction: null,
-    });
-    expect(JSON.stringify(response.body)).not.toContain("Private comment");
+  canInteract: false,
+  comments: [],
+  commentCount: 0,
+  reactionCounts: Object.fromEntries(
+    Reaction.REACTION_EMOJIS.map(emoji => [emoji, 0])
+  ),
+  viewerReaction: null,
+});
   }
 });

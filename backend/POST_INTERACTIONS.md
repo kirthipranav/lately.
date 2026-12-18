@@ -92,15 +92,20 @@ Both GET /posts and GET /users/:username/posts include the following per post:
 | --- | --- |
 | canInteract | Boolean |
 | comments | Array of comment objects |
-| commentCount | Integer or null |
-| reactionCounts | Dictionary of emoji strings to integers, or null |
+| commentCount | Integer |
+| reactionCounts | Dictionary of emoji strings to integers |
 | viewerReaction | Emoji string or null |
 
-For a locked post, `canInteract` is false, `comments` is an empty array, and
-the other three interaction fields are null. For accessible posts, counts are
-numbers (including zero). The Swift UI should hide/disable interaction controls
-when `canInteract` is false. These fields do not themselves lock the rest of
-the post; the final feed restrictions belong to card 21.
+For a locked post, `canInteract` is false, `comments` is an empty array,
+`commentCount` is 0, all emoji counts in `reactionCounts` are 0,
+and `viewerReaction` is null.
+
+The Swift UI should hide or disable interaction controls when
+`canInteract` is false. Counts for locked posts are placeholders
+and do not expose actual interaction activity.
+
+These fields do not themselves lock the rest of the post;
+the final feed restrictions belong to card 21.
 
 ## Errors
 

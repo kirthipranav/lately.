@@ -46,7 +46,15 @@ test("locked posts never query comments or reactions and cannot expose embedded 
   }], String(id()));
   expect(comments).not.toHaveBeenCalled();
   expect(reactions).not.toHaveBeenCalled();
-  expect(post).toMatchObject({ canInteract: false, comments: [], viewerReaction: null, reactionCounts: null, commentCount: null });
+  expect(post).toMatchObject({
+  canInteract: false,
+  comments: [],
+  viewerReaction: null,
+  reactionCounts: Object.fromEntries(
+    Reaction.REACTION_EMOJIS.map(emoji => [emoji, 0])
+  ),
+  commentCount: 0,
+});
 });
 
 test("only queries permitted posts and normalizes returned comment avatars", async () => {
@@ -65,7 +73,14 @@ test("only queries permitted posts and normalizes returned comment avatars", asy
   expect(reactions).toHaveBeenCalledWith(query);
   expect(first).toMatchObject({ canInteract: true, commentCount: 1, viewerReaction: "🔥", reactionCounts: { "🔥": 1 } });
   expect(first.comments[0].author.avatarUrl).toBe(DEFAULT_AVATAR_URL);
-  expect(second).toMatchObject({ canInteract: false, comments: [], reactionCounts: null });
+  expect(second).toMatchObject({
+  canInteract: false,
+  comments: [],
+  commentCount: 0,
+  reactionCounts: Object.fromEntries(
+    Reaction.REACTION_EMOJIS.map(emoji => [emoji, 0])
+  ),
+});
 });
 
 test("reaction schema enforces its enum and declares a unique pair index", () => {
