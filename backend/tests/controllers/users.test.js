@@ -8,6 +8,7 @@ const Comment = require("../../models/comment");
 const fs = require("fs");
 const path = require("path");
 const images = require("../fixtures/imageBuffers");
+const Friendship = require("../../models/friendship");
 
 const JWT = require("jsonwebtoken");
 
@@ -1076,4 +1077,172 @@ describe("/users", () => {
 
     
     });
+ 
+
+  describe("GET /users/search", () => {
+    let viewer;
+    let alice;
+    let token;
+
+    beforeEach(async () => {
+      await Friendship.deleteMany({});
+      viewer = await User.create({
+        email: "viewer-f@email.com",
+        password: "viewer-password",
+        username: "viewerf",
+      });
+      alice = await User.create({
+        email: "alice-f@email.com",
+        password: "alice-password",
+        username: "alicef",
+      });
+      await User.create({
+        email: "bob-f@email.com",
+        password: "bob-password",
+        username: "bobf",
+      });
+      token = createToken(viewer.id);
+    });
+
+    afterEach(async () => {
+      await Friendship.deleteMany({});
+    });
+
+    function searchUsers(searchInput) {
+      return request(app)
+        .get("/users/search")
+        .query({ username: searchInput })
+        .set("Authorization", `Bearer ${token}`);
+    }
+
+    test.each(["ali", "ALI", "AliceF"])("matches username prefixes ignoring case: %s", async search => {
+      const response = await searchUsers(search);
+      expect(response.statusCode).toBe(200);
+      expect(response.body.users.map(user => user.username)).toEqual(["alicef"]);
+    });
+
+    test("returns no matches for a non-prefix search", async () => {
+      const response = await searchUsers("lice");
+      expect(response.statusCode).toBe(200);
+      expect(response.body.users).toEqual([]);
+    });
+
+    test("limits results to 10 in deterministic username order", async () => {
+      const manyUsers = [];
+      for (let i = 19; i >= 0; i--) {
+        manyUsers.push({
+          email: `limit${i}@email.com`,
+          password: "limit-password",
+          username: `limit${String(i).padStart(2, "0")}`,
+        });
+      }
+      await User.insertMany(manyUsers);
+
+      const response = await searchUsers("limit");
+      expect(response.statusCode).toBe(200);
+      expect(response.body.users.map(user => user.username)).toEqual(
+        Array.from({ length: 10 }, (_, i) => `limit${String(i).padStart(2, "0")}`)
+      );
+    });
+
+    test("does not include the logged-in user", async () => {
+      const response = await searchUsers("viewer");
+      expect(response.statusCode).toBe(200);
+      expect(response.body.users).toEqual([]);
+    });
+
+    test("responds with 400 when no search term is sent", async () => {
+      const response = await request(app)
+        .get("/users/search")
+        .set("Authorization", `Bearer ${token}`);
+      expect(response.statusCode).toBe(400);
+    });
+
+    test.each(["", "a.*", "a".repeat(31), "ali\n", " ", "a b"])(
+      "rejects invalid username input: %j", async search => {
+        expect((await searchUsers(search)).statusCode).toBe(400);
+      }
+    );
+
+    test.each(["username[$ne]=x", "username=ali&username=bob"])(
+      "rejects object or array query values: %s", async query => {
+        const response = await request(app)
+          .get(`/users/search?${query}`)
+          .set("Authorization", `Bearer ${token}`);
+        expect(response.statusCode).toBe(400);
+      }
+    );
+
+    test("returns only public user and viewer-relative relationship fields", async () => {
+      const response = await searchUsers("ali");
+      expect(response.statusCode).toBe(200);
+      const user = response.body.users[0];
+      expect(user).toMatchObject({ _id: alice.id, username: "alicef" });
+      for (const field of ["email", "password", "avatar", "tokenVersion", "pairKey"]) {
+        expect(user).not.toHaveProperty(field);
+      }
+      expect(JSON.stringify(response.body)).not.toContain(alice.email);
+      expect(JSON.stringify(response.body)).not.toContain(alice.password);
+    });
+
+    test("returns none and a null friendship ID when users are not friends", async () => {
+      const response = await searchUsers("ali");
+      expect(response.statusCode).toBe(200);
+      expect(response.body.users[0]).toMatchObject({
+        friendshipStatus: "none", friendshipId: null,
+      });
+    });
+
+    test.each(["pending_sent", "pending_received", "accepted"])(
+      "returns the correct status and relationship ID for %s", async status => {
+        const incoming = status === "pending_received";
+        const friendship = await Friendship.create({
+          requester: incoming ? alice._id : viewer._id,
+          recipient: incoming ? viewer._id : alice._id,
+          status: status === "accepted" ? "accepted" : "pending",
+        });
+        const response = await searchUsers("ali");
+        expect(response.statusCode).toBe(200);
+        expect(response.body.users[0]).toMatchObject({
+          friendshipStatus: status, friendshipId: friendship.id,
+        });
+      }
+    );
+
+    test("returns a legacy user's default avatar and preserves uploaded avatar URLs", async () => {
+      await User.collection.updateOne({ _id: alice._id }, { $unset: { avatarUrl: "" } });
+      const legacy = await searchUsers("ali");
+      expect(legacy.statusCode).toBe(200);
+      expect(legacy.body.users[0].avatarUrl).toBe(DEFAULT_AVATAR_URL);
+
+      await User.updateOne({ _id: alice._id }, {
+        displayName: "Alice",
+        avatarUrl: "/uploads/alice.png",
+      });
+      const updated = await searchUsers("ali");
+      expect(updated.statusCode).toBe(200);
+      expect(updated.body.users[0]).toMatchObject({
+        displayName: "Alice", avatarUrl: "/uploads/alice.png",
+      });
+    });
+
+    test("preserves a nonzero token version and rejects revoked tokens", async () => {
+      await User.updateOne({ _id: viewer._id }, { tokenVersion: 2 });
+      const revoked = await searchUsers("ali");
+      expect(revoked.statusCode).toBe(401);
+      token = JWT.sign({ sub: viewer.id, ver: 2 }, secret, { expiresIn: "10m" });
+      const response = await searchUsers("ali");
+      expect(response.statusCode).toBe(200);
+      expect(JWT.verify(response.body.token, secret)).toMatchObject({
+        sub: viewer.id, ver: 2,
+      });
+      token = response.body.token;
+      expect((await searchUsers("ali")).statusCode).toBe(200);
+    });
+
+    test("requires authentication", async () => {
+      const response = await request(app).get("/users/search").query({ username: "ali" });
+      expect(response.statusCode).toBe(401);
+    });
+  });
 });
