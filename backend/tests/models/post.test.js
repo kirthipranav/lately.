@@ -25,11 +25,12 @@ describe("Post model", () => {
     await expect(post.save()).rejects.toThrow(/author/);
   });
 
-  it("requires content on a normal post", async() => { 
+  it("defaults optional content to an empty string", async () => {
     const post = new Post({
       author: new mongoose.Types.ObjectId()
     })
-    await expect(post.save()).rejects.toThrow(/content/);
+    expect(post.content).toEqual("");
+    await expect(post.validate()).resolves.toBeUndefined();
   });
 
   it("can list all posts", async () => {

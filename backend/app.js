@@ -3,11 +3,13 @@ const bodyParser = require("body-parser");
 const cors = require("cors");
 
 const usersRouter = require("./routes/users");
+const friendshipsRouter = require("./routes/friendships");
 const postsRouter = require("./routes/posts");
 const authenticationRouter = require("./routes/authentication");
 const tokenChecker = require("./middleware/tokenChecker");
 
 const path = require('path');
+const User = require('./models/user');
 
 const app = express();
 
@@ -21,6 +23,7 @@ app.use(bodyParser.json());
 
 // API Routes
 app.use("/users", usersRouter);
+app.use("/friendships", tokenChecker, friendshipsRouter);
 app.use("/posts", tokenChecker, postsRouter);
 app.use("/tokens", authenticationRouter);
 // Serve the bundled placeholder separately from user-uploaded files.
@@ -28,7 +31,26 @@ app.get("/assets/default-avatar.png", (_req, res) => {
   res.set("X-Content-Type-Options", "nosniff");
   res.sendFile(path.join(__dirname, "assets", "default-avatar.png"));
 });
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+// Only registered avatar filenames are public. The uploads volume also
+// contains private-posts/; never expose it through express.static.
+app.get("/uploads/:filename", async (req, res, next) => {
+  try {
+    const { filename } = req.params;
+    if (!/^[a-zA-Z0-9_-]+\.(jpg|png|webp)$/.test(filename) ||
+        !await User.exists({ avatarUrl: `/uploads/${filename}` })) {
+      return res.status(404).json({ message: "Image not found" });
+    }
+    res.set("X-Content-Type-Options", "nosniff");
+    res.sendFile(filename, { root: path.join(__dirname, "uploads") }, (err) => {
+      if (!err) return;
+      if (res.headersSent) return next(err);
+      if (err.status === 404) return res.status(404).json({ message: "Image not found" });
+      next(err);
+    });
+  } catch (err) {
+    next(err);
+  }
+});
 
 // 404 Handler
 app.use((_req, res) => {
