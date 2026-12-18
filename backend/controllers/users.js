@@ -189,11 +189,56 @@ async function updateMe(req, res) {
   }
 }
 
+// Find up to 10 username prefix matches, relative to the authenticated viewer.
+async function searchUsers(req, res) {
+  try {
+    const searchInput = req.query.username;
+    if (searchInput === undefined || searchInput === "") {
+      return res.status(400).json({ message: "Please enter a search" });
+    }
+
+    // Only username characters are permitted, so no regex operators can enter
+    // the query. Reject arrays, objects, whitespace and trailing newlines too.
+    if (typeof searchInput !== "string" || searchInput.length > 30 ||
+        searchInput.length < 1 || /[^\w]/.test(searchInput)) {
+      return res.status(400).json({ message: "Please enter a valid search input" });
+    }
+
+    const users = await User.find({
+      username: { $regex: "^" + searchInput, $options: "i" },
+      _id: { $ne: req.user_id },
+    })
+      .select("_id username displayName avatarUrl")
+      .sort({ username: 1, _id: 1 })
+      .limit(10)
+      .lean();
+
+    // Reuse the profile's relationship contract, including the friendship ID
+    // needed to accept/cancel/remove a relationship without another lookup.
+    const usersWithStatus = await Promise.all(users.map(async user => ({
+      _id: user._id,
+      username: user.username,
+      displayName: user.displayName,
+      avatarUrl: avatarUrlOrDefault(user.avatarUrl),
+      ...await getFriendshipDetails(req.user_id, user._id),
+    })));
+
+    return res.status(200).json({
+      users: usersWithStatus,
+      token: generateToken(req.user_id, req.token_version),
+    });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ message: "Could not search user." });
+  }
+}
+
 const UsersController = {
   create: create,
   getProfile: getProfile,
   getPosts: getPosts,
   updateMe: updateMe,
+  searchUsers: searchUsers,
 };
 
 module.exports = UsersController;
