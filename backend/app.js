@@ -23,12 +23,11 @@ app.use(cors());
 app.use(bodyParser.json());
 
 // API Routes
+app.use("/events", tokenChecker, eventsRouter);
 app.use("/users", usersRouter);
 app.use("/friendships", tokenChecker, friendshipsRouter);
 app.use("/posts", tokenChecker, postsRouter);
 app.use("/tokens", authenticationRouter);
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
-app.use("/events", tokenChecker, eventsRouter);
 // Serve the bundled placeholder separately from user-uploaded files.
 app.get("/assets/default-avatar.png", (_req, res) => {
   res.set("X-Content-Type-Options", "nosniff");

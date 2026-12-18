@@ -3,6 +3,8 @@ require("dotenv").config();
 
 const app = require("./app.js");
 const Friendship = require("./models/friendship");
+const DailyEvent = require("./models/dailyEvent");
+const { ensureUpcomingEvents } = require("./lib/dailyEvent");
 const { connectToDatabase } = require("./db/db.js");
 
 function listenForRequests() {
@@ -15,7 +17,14 @@ function listenForRequests() {
 connectToDatabase().then(async () => {
   // Do not serve requests until the unique pair index is ready.
   await Friendship.init();
+  await DailyEvent.init();
+
+
+  await ensureUpcomingEvents();
   listenForRequests();
+
+  setInterval(() => ensureUpcomingEvents().catch(console.error), 10 * 60 * 1000);
+
 }).catch((error) => {
   console.error("Backend startup failed", error);
   process.exit(1);

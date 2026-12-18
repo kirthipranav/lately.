@@ -70,4 +70,13 @@ async function getCurrentEvent(now = new Date()) {
   };
 }
 
-module.exports = { pickOpensAt, ensureEvent , ensureUpcomingEvents, getCurrentEvent }
+//Dev trigger: for testing event immediately
+async function triggerEvent(now = new Date()) {
+    return DailyEvent.findOneAndUpdate(
+    { ukDate: ukDateOf(now) },
+    { opensAt: now, deadlineAt: new Date(now.getTime() + DEADLINE_SECONDS * 1000) },
+    { upsert: true, new: true } //
+  );
+}
+
+module.exports = { pickOpensAt, ensureEvent , ensureUpcomingEvents, getCurrentEvent, triggerEvent }

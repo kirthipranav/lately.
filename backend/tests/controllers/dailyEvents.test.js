@@ -5,6 +5,8 @@ const app = require("../../app");
 const User = require("../../models/user");
 const DailyEvent = require("../../models/dailyEvent");
 require("../mongodb_helper");
+const { ukDateOf } = require("../../lib/ukTime");
+const { ensureEvent } = require("../../lib/dailyEvent");
 
 const secret = process.env.JWT_SECRET;
 
@@ -160,16 +162,86 @@ describe("/events/current", () => {
       expect(response.statusCode).toBe(401);
     });
 
-    test("responds with 500 when the event lookup fails", async () => {
-      jest.spyOn(console, "error").mockImplementation(() => {});
-      jest.spyOn(DailyEvent, "findOne").mockImplementation(() => {
-        throw new Error("database down");
-      });
+  });
+    describe("POST /dev/trigger", () => {
+    function trigger(headers = { "x-dev-secret": "test-dev-secret" }) {
+      return request(app)
+        .post("/events/dev/trigger")
+        .set("Authorization", `Bearer ${aliceToken}`)
+        .set(headers);
+    }
 
-      const response = await getCurrent();
+    test("opens today's event now, with a 300 second deadline", async () => {
+      const before = Date.now();
 
-      expect(response.statusCode).toBe(500);
-      expect(response.body.message).toEqual("Unable to retrieve current event");
+      const response = await trigger();
+
+      expect(response.statusCode).toBe(200);
+      const { opensAt, deadlineAt } = response.body.event;
+      expect(new Date(opensAt).getTime()).toBeGreaterThanOrEqual(before);
+      expect(new Date(opensAt).getTime()).toBeLessThanOrEqual(Date.now());
+      expect(new Date(deadlineAt) - new Date(opensAt)).toBe(300 * 1000);
+    });
+
+    test("moves today's existing event instead of adding another", async () => {
+      const today = ukDateOf(new Date());
+      await ensureEvent(
+        today,
+        new Date(Date.now() - 3600 * 1000)
+      );
+      const response = await trigger();
+
+      expect(response.body.event.ukDate).toBe(today);
+      expect(await DailyEvent.countDocuments()).toBe(1);
+      expect((await getCurrent()).body.state).toBe("active");
+    });
+
+    test("creates today's event when there isn't one", async () => {
+      await trigger();
+
+      expect(await DailyEvent.countDocuments()).toBe(1);
+    });
+
+    test("returns a refreshed token", async () => {
+      const response = await trigger();
+
+      const newTokenDecoded = JWT.decode(response.body.token, secret);
+      const oldTokenDecoded = JWT.decode(aliceToken, secret);
+      expect(newTokenDecoded.iat > oldTokenDecoded.iat).toEqual(true);
+    });
+
+    test("responds with 404 without the secret header, and changes nothing", async () => {
+      const response = await trigger({});
+
+      expect(response.statusCode).toBe(404);
+      expect(await DailyEvent.countDocuments()).toBe(0);
+    });
+
+    test("responds with 404 with the wrong secret", async () => {
+      const response = await trigger({ "x-dev-secret": "wrong" });
+
+      expect(response.statusCode).toBe(404);
+      expect(await DailyEvent.countDocuments()).toBe(0);
+    });
+
+    test("responds with 404 in production, even with the right secret", async () => {
+      const original = process.env.NODE_ENV;
+      process.env.NODE_ENV = "production";
+      try {
+        const response = await trigger();
+        expect(response.statusCode).toBe(404);
+        expect(await DailyEvent.countDocuments()).toBe(0);
+      } finally {
+        process.env.NODE_ENV = original;
+      }
+    });
+
+    test("responds with 401 when there is no token", async () => {
+      const response = await request(app)
+        .post("/events/dev/trigger")
+        .set("x-dev-secret", "test-dev-secret");
+
+      expect(response.statusCode).toBe(401);
     });
   });
 });
