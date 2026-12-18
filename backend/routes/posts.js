@@ -3,10 +3,11 @@ const router = express.Router();
 
 const PostsController = require("../controllers/posts");
 const CommentsController = require("../controllers/comments");
-const handleImageUpload = require("../middleware/uploadPhoto");
+const uploadPostPhotos = require("../middleware/uploadPostPhotos");
 
 router.get("/", PostsController.getAllPosts);
-router.post("/", handleImageUpload, PostsController.createPost);
+router.post("/", uploadPostPhotos, PostsController.createPost);
+router.get("/:postId/images/:filename", PostsController.getPostImage);
 router.post("/:postId/comments", CommentsController.createComment);
 router.post("/:postId/vote", PostsController.createVote)
 
