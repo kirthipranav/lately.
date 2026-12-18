@@ -346,7 +346,7 @@ describe("/posts", () => {
       await User.collection.updateOne({ _id: author._id }, { $unset: { avatarUrl: "" } });
       const post = await Post.create({ content: "Hello", author: author._id });
       await Comment.create({ content: "Nice", author: author._id, post: post._id });
-      const response = await request(app).get("/posts").set("Authorization", `Bearer ${token}`);
+      const response = await request(app).get("/posts").set("Authorization", `Bearer ${createToken(author.id)}`);
       expect(response.statusCode).toBe(200);
       const result = response.body.posts.find(item => item._id === post.id);
       expect(result.author.avatarUrl).toBe(DEFAULT_AVATAR_URL);

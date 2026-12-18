@@ -7,6 +7,7 @@ const friendshipsRouter = require("./routes/friendships");
 const postsRouter = require("./routes/posts");
 const authenticationRouter = require("./routes/authentication");
 const tokenChecker = require("./middleware/tokenChecker");
+const ReactionsController = require("./controllers/reactions");
 const eventsRouter = require("./routes/dailyEvents");
 
 const path = require('path');
@@ -27,6 +28,7 @@ app.use("/events", tokenChecker, eventsRouter);
 app.use("/users", usersRouter);
 app.use("/friendships", tokenChecker, friendshipsRouter);
 app.use("/posts", tokenChecker, postsRouter);
+app.get("/reactions/options", tokenChecker, ReactionsController.getReactionOptions);
 app.use("/tokens", authenticationRouter);
 // Serve the bundled placeholder separately from user-uploaded files.
 app.get("/assets/default-avatar.png", (_req, res) => {
