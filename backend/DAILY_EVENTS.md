@@ -7,8 +7,8 @@
 - The default on-time deadline is exactly 120 seconds after opening.
 - An event is active from opening through its deadline, inclusive. The next
   millisecond is late. Posting to the most recent event is allowed until the next
-  event opens, when the previous event closes. Enforcing posts and late flags
-  belongs to cards 14 and 19; the scheduler itself supplies the server state.
+  event opens, when the previous event closes. `POST /posts` is rejected with
+  403 until an event has opened. Linking each post to its event belongs to card 19.
 - The future random opening time and the exact time the previous event closes
   are internal only. Do not expose either through another public endpoint.
 - The backend initializes the unique date index, schedules today/tomorrow on
@@ -32,6 +32,7 @@ Example response when an event has opened:
     "opensAt": "2026-12-18T14:34:00.000Z",
     "deadlineAt": "2026-12-18T14:36:00.000Z"
   },
+  "postingStatus": "not_posted",
   "serverTime": "2026-12-18T14:34:10.000Z",
   "token": "JWT"
 }
@@ -54,8 +55,15 @@ Use serverTime and event.deadlineAt to display the live on-time countdown,
 and refresh with server time on launch/foreground and periodically while the
 app is open. Do not predict the next event from its date; background
 notifications are a separate APNs feature. Token refresh preserves the JWT
-token version. A user's own posting status and unlocked-feed rules are
-separate integrations in cards 14, 19 and 21.
+token version.
+
+`postingStatus` is the user's own status for the current event:
+
+- `not_posted`: no post since the current event opened (or no event yet).
+- `on_time`: the user's first post since opening was at or before the deadline.
+- `late`: the user's first post since opening was after the deadline.
+
+Unlocked-feed rules are a separate integration in card 21.
 
 ## Development configuration
 

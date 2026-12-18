@@ -10,6 +10,7 @@ const mongoose = require("mongoose");
 const app = require("../../app");
 const User = require("../../models/user");
 const DailyEvent = require("../../models/dailyEvent");
+const Post = require("../../models/post");
 const { generateToken } = require("../../lib/token");
 const { ukDateOf } = require("../../lib/ukTime");
 
@@ -27,6 +28,9 @@ beforeEach(() => {
     select: () => ({ lean: async () => ({ tokenVersion: 2 }) }),
   });
   jest.spyOn(console, "log").mockImplementation(() => {});
+  jest.spyOn(Post, "findOne").mockReturnValue({
+    sort: () => ({ select: () => ({ lean: async () => null }) }),
+  });
 });
 afterEach(() => {
   jest.restoreAllMocks();
@@ -58,8 +62,8 @@ test("waiting response reveals no future event or opening timestamp", async () =
   const res = await getCurrent();
 
   expect(res.statusCode).toBe(200);
-  expect(Object.keys(res.body).sort()).toEqual(["event", "serverTime", "state", "token"]);
-  expect(res.body).toMatchObject({ state: "waiting", event: null });
+  expect(Object.keys(res.body).sort()).toEqual(["event", "postingStatus", "serverTime", "state", "token"]);
+  expect(res.body).toMatchObject({ state: "waiting", event: null, postingStatus: "not_posted" });
   expect(JSON.stringify(res.body)).not.toContain(next.opensAt.toISOString());
   expect(Date.parse(res.body.serverTime)).toBeGreaterThanOrEqual(before);
   expect(Date.parse(res.body.serverTime)).toBeLessThanOrEqual(Date.now());

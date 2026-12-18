@@ -1,4 +1,4 @@
-const { getCurrentEvent, triggerEvent } = require("../lib/dailyEvent");
+const { getCurrentEvent, getPostingStatus, triggerEvent } = require("../lib/dailyEvent");
 const { generateToken } = require("../lib/token");
 
 // Return only currently visible event data. The next opening and late-post
@@ -10,6 +10,7 @@ async function getCurrentDailyEvent(req, res) {
         return res.status(200).json({
             state,
             event,
+            postingStatus: await getPostingStatus(req.user_id, event),
             serverTime: now,
             token: generateToken(req.user_id, req.token_version),
         });

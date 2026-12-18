@@ -7,6 +7,7 @@ const request = require("supertest");
 const app = require("../../app");
 const Post = require("../../models/post");
 const User = require("../../models/user");
+const DailyEvent = require("../../models/dailyEvent");
 const { generateToken, decodeToken } = require("../../lib/token");
 const storage = require("../../lib/postImageStorage");
 const { attachPostImages } = require("../fixtures/postImages");
@@ -40,6 +41,12 @@ describe("Dual-image upload route (mocked database)", () => {
         }),
       });
     });
+    const openEvent = {
+      _id: new mongoose.Types.ObjectId(),
+      opensAt: new Date(Date.now() - 60000),
+      deadlineAt: new Date(Date.now() + 60000),
+    };
+    jest.spyOn(DailyEvent, "findOne").mockReturnValue({ sort: async () => openEvent });
     jest.spyOn(Post.prototype, "save").mockImplementation(async function () {
       this.createdAt = new Date();
       saved = this;

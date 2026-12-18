@@ -6,9 +6,10 @@ const CommentsController = require("../controllers/comments");
 const ReactionsController = require("../controllers/reactions");
 const requirePostInteractionAccess = require("../middleware/postInteractionAccess");
 const uploadPostPhotos = require("../middleware/uploadPostPhotos");
+const requireOpenEvent = require("../middleware/requireOpenEvent");
 
 router.get("/", PostsController.getAllPosts);
-router.post("/", uploadPostPhotos, PostsController.createPost);
+router.post("/", requireOpenEvent, uploadPostPhotos, PostsController.createPost);
 router.get("/:postId/images/:filename", PostsController.getPostImage);
 
 router.get("/:postId/comments", requirePostInteractionAccess, CommentsController.getComments);
