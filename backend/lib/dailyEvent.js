@@ -106,14 +106,17 @@ async function triggerEvent(now = new Date()) {
   );
 }
 
-async function getPostingStatus(userId, event) {
-  if (!event) return "not_posted";
-  const post = await Post.findOne({ author: userId, createdAt: { $gte: event.opensAt } })
-    .sort({ createdAt: 1 })
-    .select("createdAt")
-    .lean();
-  if (!post) return "not_posted";
-  return post.createdAt <= event.deadlineAt ? "on_time" : "late";
+function isLateFor(event, now = new Date()) {
+  return now.getTime() > event.deadlineAt.getTime();
 }
 
-module.exports = { pickOpensAt, ensureEvent, ensureUpcomingEvents, getCurrentEvent, getPostingStatus, triggerEvent, readEventConfig };
+async function getPostingStatus(userId, event) {
+  if (!event) return "not_posted";
+  const post = await Post.findOne({ author: userId, dailyEvent: event._id })
+    .select("isLate")
+    .lean();
+  if (!post) return "not_posted";
+  return post.isLate ? "late" : "on_time";
+}
+
+module.exports = { pickOpensAt, ensureEvent, ensureUpcomingEvents, getCurrentEvent, getPostingStatus, isLateFor, triggerEvent, readEventConfig };

@@ -8,7 +8,8 @@
 - An event is active from opening through its deadline, inclusive. The next
   millisecond is late. Posting to the most recent event is allowed until the next
   event opens, when the previous event closes. `POST /posts` is rejected with
-  403 until an event has opened. Linking each post to its event belongs to card 19.
+  403 until an event has opened. Each post is linked to the current event with
+  a server-time `isLate` flag, and a second post to the same event gets 409.
 - The future random opening time and the exact time the previous event closes
   are internal only. Do not expose either through another public endpoint.
 - The backend initializes the unique date index, schedules today/tomorrow on
@@ -59,9 +60,9 @@ token version.
 
 `postingStatus` is the user's own status for the current event:
 
-- `not_posted`: no post since the current event opened (or no event yet).
-- `on_time`: the user's first post since opening was at or before the deadline.
-- `late`: the user's first post since opening was after the deadline.
+- `not_posted`: no post for the current event (or no event yet).
+- `on_time`: the user's post for the current event was at or before the deadline.
+- `late`: the user's post for the current event was after the deadline.
 
 Unlocked-feed rules are a separate integration in card 21.
 

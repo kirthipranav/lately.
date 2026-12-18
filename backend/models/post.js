@@ -10,6 +10,8 @@ const PostSchema = new mongoose.Schema(
     // Nullable for legacy records; POST /posts always supplies both.
     frontImageUrl: { type: String, default: null },
     backImageUrl: { type: String, default: null },
+    dailyEvent: { type: mongoose.Schema.Types.ObjectId, ref: "DailyEvent", default: null },
+    isLate: { type: Boolean, default: false },
 
     // defining the poll object in the postObject
     poll: {type: PollSchema},
@@ -27,6 +29,11 @@ PostSchema.virtual("comments", {
   foreignField: "post",
   options: { sort: { createdAt: 1 } },
 });
+
+PostSchema.index(
+  { author: 1, dailyEvent: 1 },
+  { unique: true, partialFilterExpression: { dailyEvent: { $type: "objectId" } } }
+);
 
 
 

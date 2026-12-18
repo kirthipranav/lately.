@@ -47,6 +47,7 @@ describe("Dual-image upload route (mocked database)", () => {
       deadlineAt: new Date(Date.now() + 60000),
     };
     jest.spyOn(DailyEvent, "findOne").mockReturnValue({ sort: async () => openEvent });
+    jest.spyOn(Post, "exists").mockResolvedValue(null);
     jest.spyOn(Post.prototype, "save").mockImplementation(async function () {
       this.createdAt = new Date();
       saved = this;

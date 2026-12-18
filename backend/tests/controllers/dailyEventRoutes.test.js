@@ -29,7 +29,7 @@ beforeEach(() => {
   });
   jest.spyOn(console, "log").mockImplementation(() => {});
   jest.spyOn(Post, "findOne").mockReturnValue({
-    sort: () => ({ select: () => ({ lean: async () => null }) }),
+    select: () => ({ lean: async () => null }),
   });
 });
 afterEach(() => {

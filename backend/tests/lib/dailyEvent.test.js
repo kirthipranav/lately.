@@ -10,7 +10,7 @@ jest.mock("../../models/dailyEvent", () => ({
   create: jest.fn(),
 }));
 
-const { pickOpensAt, ensureEvent, ensureUpcomingEvents, getCurrentEvent, readEventConfig } = require("../../lib/dailyEvent");
+const { pickOpensAt, ensureEvent, ensureUpcomingEvents, getCurrentEvent, isLateFor, readEventConfig } = require("../../lib/dailyEvent");
 const { ukDateOf, ukTimeToUtc, addDays } = require("../../lib/ukTime");
 
 const date = "2026-12-17";
@@ -220,5 +220,21 @@ describe("readEventConfig", () => {
     { EVENT_DEADLINE_SECONDS: "86401" },
   ])("rejects invalid configuration %j", env => {
     expect(() => readEventConfig(env)).toThrow();
+  });
+});
+
+describe("isLateFor", () => {
+  const event = { deadlineAt: new Date("2026-12-17T12:02:00Z") };
+
+  test("is not late before the deadline", () => {
+    expect(isLateFor(event, new Date("2026-12-17T12:01:00Z"))).toBe(false);
+  });
+
+  test("is not late exactly at the deadline", () => {
+    expect(isLateFor(event, event.deadlineAt)).toBe(false);
+  });
+
+  test("is late one millisecond after the deadline", () => {
+    expect(isLateFor(event, new Date(event.deadlineAt.getTime() + 1))).toBe(true);
   });
 });
