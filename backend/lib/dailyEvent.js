@@ -2,11 +2,36 @@
 const DailyEvent = require("../models/dailyEvent");
 const { ukDateOf, ukTimeToUtc, addDays } = require("./ukTime");
 
-//Configurable windows
-const WINDOW_START_HOUR = Number(process.env.EVENT_WINDOW_START_HOUR ?? 9);
-const WINDOW_END_HOUR = Number(process.env.EVENT_WINDOW_END_HOUR ?? 21);
-const DEADLINE_SECONDS = Number(process.env.EVENT_DEADLINE_SECONDS ?? 300);
+// Read configuration once when starting the server; invalid settings fail fast.
+function readEventConfig(env = process.env) {
+    function integer(name, fallback) {
+        const raw = env[name] ?? fallback;
+        const value = Number(raw);
+        if (String(raw).trim() === "" || !Number.isSafeInteger(value)) {
+            throw new Error(`${name} must be an integer`);
+        }
+        return value;
+    }
 
+    const windowStartHour = integer("EVENT_WINDOW_START_HOUR", 9);
+    const windowEndHour = integer("EVENT_WINDOW_END_HOUR", 21);
+    const deadlineSeconds = integer("EVENT_DEADLINE_SECONDS", 120);
+
+    if (windowStartHour < 0 || windowEndHour > 23 ||
+        windowStartHour >= windowEndHour) {
+        throw new Error("Event window must satisfy 0 <= start < end <= 23 (UK hours)");
+    }
+    if (deadlineSeconds < 1 || deadlineSeconds > 86400) {
+        throw new Error("EVENT_DEADLINE_SECONDS must be between 1 and 86400");
+    }
+    return { windowStartHour, windowEndHour, deadlineSeconds };
+}
+
+const {
+    windowStartHour: WINDOW_START_HOUR,
+    windowEndHour: WINDOW_END_HOUR,
+    deadlineSeconds: DEADLINE_SECONDS,
+} = readEventConfig();
 
 //Picking random moment to open at inside the daily window
 function pickOpensAt(ukDate, now = new Date(), random = Math.random) {
@@ -22,7 +47,8 @@ function pickOpensAt(ukDate, now = new Date(), random = Math.random) {
 
     //randomise time in ms from current time
     const ms = from + random() * (windowEnd.getTime() - from);
-    return new Date(Math.floor(ms / 1000) * 1000);       
+    // Preserve milliseconds so a freshly scheduled event never opens before now.
+    return new Date(Math.min(windowEnd.getTime() - 1, Math.floor(ms)));
 }
 
 //Create the event given it does not exist
@@ -79,4 +105,4 @@ async function triggerEvent(now = new Date()) {
   );
 }
 
-module.exports = { pickOpensAt, ensureEvent , ensureUpcomingEvents, getCurrentEvent, triggerEvent }
+module.exports = { pickOpensAt, ensureEvent, ensureUpcomingEvents, getCurrentEvent, triggerEvent, readEventConfig };

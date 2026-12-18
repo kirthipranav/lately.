@@ -1,3 +1,8 @@
+// Pin the test settings so local development overrides cannot change assertions.
+process.env.EVENT_WINDOW_START_HOUR = "9";
+process.env.EVENT_WINDOW_END_HOUR = "21";
+process.env.EVENT_DEADLINE_SECONDS = "120";
+
 const DailyEvent = require("../../models/dailyEvent");
 
 jest.mock("../../models/dailyEvent", () => ({
@@ -5,7 +10,7 @@ jest.mock("../../models/dailyEvent", () => ({
   create: jest.fn(),
 }));
 
-const { pickOpensAt, ensureEvent, ensureUpcomingEvents, getCurrentEvent } = require("../../lib/dailyEvent");
+const { pickOpensAt, ensureEvent, ensureUpcomingEvents, getCurrentEvent, readEventConfig } = require("../../lib/dailyEvent");
 const { ukDateOf, ukTimeToUtc, addDays } = require("../../lib/ukTime");
 
 const date = "2026-12-17";
@@ -29,6 +34,11 @@ describe("pickOpensAt", () => {
     expect(pickOpensAt(date, at(15), () => 0)).toEqual(at(15));
   });
 
+  test("does not round an opening back before the current millisecond", () => {
+    const now = new Date(at(15).getTime() + 789);
+    expect(pickOpensAt(date, now, () => 0)).toEqual(now);
+  });
+
   test("returns null once the window is over", () => {
     expect(pickOpensAt(date, at(21))).toBeNull();
   });
@@ -49,14 +59,14 @@ describe("createEvent", () => {
     expect(DailyEvent.create).not.toHaveBeenCalled();
   });
 
-  test("creates an event with a 300 second deadline", async () => {
+  test("creates an event with a 120 second deadline", async () => {
     DailyEvent.findOne.mockResolvedValue(null);
     DailyEvent.create.mockImplementation(async (data) => data);
 
     const result = await ensureEvent(date, at(10), () => 0.5);
 
     expect(result.ukDate).toBe(date);
-    expect(result.deadlineAt.getTime() - result.opensAt.getTime()).toBe(300 * 1000);
+    expect(result.deadlineAt.getTime() - result.opensAt.getTime()).toBe(120 * 1000);
   });
 
   test("creates nothing once the window is over", async () => {
@@ -180,3 +190,35 @@ describe("UK time helpers", () => {
   });
 });
 
+
+describe("readEventConfig", () => {
+  test("defaults to 9am–9pm UK time and a two-minute deadline", () => {
+    expect(readEventConfig({})).toEqual({
+      windowStartHour: 9, windowEndHour: 21, deadlineSeconds: 120,
+    });
+  });
+
+  test("allows valid whole-number settings", () => {
+    expect(readEventConfig({
+      EVENT_WINDOW_START_HOUR: "10",
+      EVENT_WINDOW_END_HOUR: "20",
+      EVENT_DEADLINE_SECONDS: "90",
+    })).toEqual({ windowStartHour: 10, windowEndHour: 20, deadlineSeconds: 90 });
+  });
+
+  test.each([
+    { EVENT_WINDOW_START_HOUR: "-1" },
+    { EVENT_WINDOW_START_HOUR: "21" },
+    { EVENT_WINDOW_START_HOUR: "9.5" },
+    { EVENT_WINDOW_START_HOUR: "" },
+    { EVENT_WINDOW_END_HOUR: "24" },
+    { EVENT_WINDOW_END_HOUR: "8" },
+    { EVENT_DEADLINE_SECONDS: "0" },
+    { EVENT_DEADLINE_SECONDS: "-1" },
+    { EVENT_DEADLINE_SECONDS: "NaN" },
+    { EVENT_DEADLINE_SECONDS: "Infinity" },
+    { EVENT_DEADLINE_SECONDS: "86401" },
+  ])("rejects invalid configuration %j", env => {
+    expect(() => readEventConfig(env)).toThrow();
+  });
+});

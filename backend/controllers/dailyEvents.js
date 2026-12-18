@@ -1,29 +1,38 @@
-const { getCurrentEvent, triggerEvent } = require("../lib/dailyEvent")
+const { getCurrentEvent, triggerEvent } = require("../lib/dailyEvent");
 const { generateToken } = require("../lib/token");
 
-
-//Sends event as Json to client
+// Return only currently visible event data. The next opening and late-post
+// closing time are internal scheduling details, not public countdowns.
 async function getCurrentDailyEvent(req, res) {
     try {
-        const event = await getCurrentEvent();
+        const now = new Date();
+        const { state, event } = await getCurrentEvent(now);
         return res.status(200).json({
-             ...event,
-             token: generateToken(req.user_id)});
-    } catch (error){
-        return res.status(500).json({error: "Unable to retrieve current event"})
+            state,
+            event,
+            serverTime: now,
+            token: generateToken(req.user_id, req.token_version),
+        });
+    } catch (error) {
+        console.error(error);
+        return res.status(500).json({ message: "Unable to retrieve current event" });
     }
 }
 
-//dev trigger
+// Development trigger (route is also guarded by authentication and devOnly).
 async function triggerDailyEvent(req, res) {
     try {
-        const event = await triggerEvent();
+        const now = new Date();
+        const event = await triggerEvent(now);
         return res.status(200).json({
-             event,
-             token: generateToken(req.user_id)});
-    } catch (error){
-        return res.status(500).json({error: "Unable to trigger event"})
+            event,
+            serverTime: now,
+            token: generateToken(req.user_id, req.token_version),
+        });
+    } catch (error) {
+        console.error(error);
+        return res.status(500).json({ message: "Unable to trigger event" });
     }
 }
 
-module.exports = { getCurrentDailyEvent, triggerDailyEvent }
+module.exports = { getCurrentDailyEvent, triggerDailyEvent };

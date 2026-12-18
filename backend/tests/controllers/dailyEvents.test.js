@@ -1,3 +1,8 @@
+// Pin scheduler test settings independently of developer overrides.
+process.env.EVENT_WINDOW_START_HOUR = "9";
+process.env.EVENT_WINDOW_END_HOUR = "21";
+process.env.EVENT_DEADLINE_SECONDS = "120";
+
 const request = require("supertest");
 const JWT = require("jsonwebtoken");
 
@@ -6,7 +11,6 @@ const User = require("../../models/user");
 const DailyEvent = require("../../models/dailyEvent");
 require("../mongodb_helper");
 const { ukDateOf } = require("../../lib/ukTime");
-const { ensureEvent } = require("../../lib/dailyEvent");
 
 const secret = process.env.JWT_SECRET;
 
@@ -67,11 +71,14 @@ describe("/events/current", () => {
     test("responds with 200, the state and the current event", async () => {
       await createEvent("2030-01-01", -30);
 
+      const before = Date.now();
       const response = await getCurrent();
 
       expect(response.statusCode).toBe(200);
       expect(response.body.state).toBe("active");
       expect(response.body.event.ukDate).toBe("2030-01-01");
+      expect(new Date(response.body.serverTime).getTime()).toBeGreaterThanOrEqual(before);
+      expect(new Date(response.body.serverTime).getTime()).toBeLessThanOrEqual(Date.now());
     });
 
     test("is waiting when there are no events at all", async () => {
@@ -80,7 +87,8 @@ describe("/events/current", () => {
       expect(response.statusCode).toBe(200);
       expect(response.body.state).toBe("waiting");
       expect(response.body.event).toBeNull();
-      expect(response.body.closesAt).toBeNull();
+      expect(response.body).not.toHaveProperty("closesAt");
+      expect(response.body).not.toHaveProperty("nextOpensAt");
     });
 
     test("is waiting when no event has opened yet", async () => {
@@ -90,7 +98,8 @@ describe("/events/current", () => {
 
       expect(response.body.state).toBe("waiting");
       expect(response.body.event).toBeNull();
-      expect(response.body.nextOpensAt).not.toBeNull();
+      expect(response.body).not.toHaveProperty("nextOpensAt");
+      expect(response.body).not.toHaveProperty("closesAt");
     });
 
     test("is active inside the on-time window", async () => {
@@ -109,23 +118,25 @@ describe("/events/current", () => {
       expect(response.body.state).toBe("late");
     });
 
-    test("closesAt is when the next event opens", async () => {
+    test("does not reveal the next opening while the previous event is late", async () => {
       await createEvent("2030-01-01", -300);
       const next = await createEvent("2030-01-02", 3600);
 
       const response = await getCurrent();
 
       expect(response.body.state).toBe("late");
-      expect(new Date(response.body.closesAt).getTime()).toBe(next.opensAt.getTime());
-      expect(response.body.nextOpensAt).toEqual(response.body.closesAt);
+      expect(response.body).not.toHaveProperty("closesAt");
+      expect(response.body).not.toHaveProperty("nextOpensAt");
+      expect(JSON.stringify(response.body)).not.toContain(next.opensAt.toISOString());
     });
 
-    test("closesAt is null when no later event exists", async () => {
+    test("does not expose a closing time when no later event exists", async () => {
       await createEvent("2030-01-01", -300);
 
       const response = await getCurrent();
 
-      expect(response.body.closesAt).toBeNull();
+      expect(response.body).not.toHaveProperty("closesAt");
+      expect(response.body).not.toHaveProperty("nextOpensAt");
     });
 
     test("uses the most recently opened event", async () => {
@@ -156,6 +167,16 @@ describe("/events/current", () => {
       expect(newTokenDecoded.iat > oldTokenDecoded.iat).toEqual(true);
     });
 
+    test("preserves the logout token version when refreshing", async () => {
+      await User.updateOne({ _id: alice._id }, { tokenVersion: 2 });
+      expect((await getCurrent()).statusCode).toBe(401);
+      const token = JWT.sign({ sub: alice.id, ver: 2 }, secret, { expiresIn: "10m" });
+      const response = await getCurrent(token);
+      expect(response.statusCode).toBe(200);
+      expect(JWT.verify(response.body.token, secret)).toMatchObject({ ver: 2 });
+      expect((await getCurrent(response.body.token)).statusCode).toBe(200);
+    });
+
     test("responds with 401 when there is no token", async () => {
       const response = await request(app).get("/events/current");
 
@@ -164,6 +185,21 @@ describe("/events/current", () => {
 
   });
     describe("POST /dev/trigger", () => {
+    let originalSecret;
+    let originalEnvironment;
+    beforeEach(() => {
+      originalSecret = process.env.DEV_SECRET;
+      originalEnvironment = process.env.NODE_ENV;
+      process.env.DEV_SECRET = "test-dev-secret";
+      process.env.NODE_ENV = "test";
+    });
+    afterEach(() => {
+      if (originalSecret === undefined) delete process.env.DEV_SECRET;
+      else process.env.DEV_SECRET = originalSecret;
+      if (originalEnvironment === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = originalEnvironment;
+    });
+
     function trigger(headers = { "x-dev-secret": "test-dev-secret" }) {
       return request(app)
         .post("/events/dev/trigger")
@@ -171,7 +207,7 @@ describe("/events/current", () => {
         .set(headers);
     }
 
-    test("opens today's event now, with a 300 second deadline", async () => {
+    test("opens today's event now, with a 120 second deadline", async () => {
       const before = Date.now();
 
       const response = await trigger();
@@ -180,18 +216,18 @@ describe("/events/current", () => {
       const { opensAt, deadlineAt } = response.body.event;
       expect(new Date(opensAt).getTime()).toBeGreaterThanOrEqual(before);
       expect(new Date(opensAt).getTime()).toBeLessThanOrEqual(Date.now());
-      expect(new Date(deadlineAt) - new Date(opensAt)).toBe(300 * 1000);
+      expect(new Date(deadlineAt) - new Date(opensAt)).toBe(120 * 1000);
     });
 
     test("moves today's existing event instead of adding another", async () => {
       const today = ukDateOf(new Date());
-      await ensureEvent(
-        today,
-        new Date(Date.now() - 3600 * 1000)
-      );
+      // Direct fixture works even when the test is run after 21:00 UK time.
+      const existing = await createEvent(today, 3600);
       const response = await trigger();
 
+      expect(response.statusCode).toBe(200);
       expect(response.body.event.ukDate).toBe(today);
+      expect(response.body.event._id).toBe(existing.id);
       expect(await DailyEvent.countDocuments()).toBe(1);
       expect((await getCurrent()).body.state).toBe("active");
     });
@@ -224,16 +260,28 @@ describe("/events/current", () => {
       expect(await DailyEvent.countDocuments()).toBe(0);
     });
 
-    test("responds with 404 in production, even with the right secret", async () => {
-      const original = process.env.NODE_ENV;
-      process.env.NODE_ENV = "production";
-      try {
+    test.each(["production", "staging", undefined])(
+      "responds with 404 outside development/test, even with the right secret (%s)", async environment => {
+        if (environment === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = environment;
         const response = await trigger();
         expect(response.statusCode).toBe(404);
         expect(await DailyEvent.countDocuments()).toBe(0);
-      } finally {
-        process.env.NODE_ENV = original;
       }
+    );
+
+    test("rejects triggers when no secret is configured", async () => {
+      delete process.env.DEV_SECRET;
+      expect((await trigger()).statusCode).toBe(404);
+      expect(await DailyEvent.countDocuments()).toBe(0);
+    });
+
+    test("preserves the current token version when triggering an event", async () => {
+      await User.updateOne({ _id: alice._id }, { tokenVersion: 2 });
+      aliceToken = JWT.sign({ sub: alice.id, ver: 2 }, secret, { expiresIn: "10m" });
+      const response = await trigger();
+      expect(response.statusCode).toBe(200);
+      expect(JWT.verify(response.body.token, secret)).toMatchObject({ ver: 2 });
     });
 
     test("responds with 401 when there is no token", async () => {

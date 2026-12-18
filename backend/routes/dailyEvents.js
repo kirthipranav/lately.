@@ -7,7 +7,9 @@ const { getCurrentDailyEvent, triggerDailyEvent } = require("../controllers/dail
 function devOnly(req, res, next) {
   const secret = process.env.DEV_SECRET;
 
-  if (process.env.NODE_ENV === "production" || !secret || req.get("x-dev-secret") !== secret) {
+  const allowedEnvironment = ["development", "test"].includes(process.env.NODE_ENV);
+
+  if (!allowedEnvironment || !secret || req.get("x-dev-secret") !== secret) {
     return res.status(404).json({ message: "Not found" });
   }
 

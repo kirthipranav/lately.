@@ -16,14 +16,9 @@ function listenForRequests() {
 }
 
 connectToDatabase().then(async () => {
-  // Do not serve requests until the unique pair index is ready.
-  await Friendship.init();
-  await DailyEvent.init();
-
-
+  // Initialize unique indexes before scheduling or serving requests.
+  await Promise.all([Friendship.init(), DailyEvent.init(), Reaction.init()]);
   await ensureUpcomingEvents();
-  // Do not serve requests until both unique indexes are ready.
-  await Promise.all([Friendship.init(), Reaction.init()]);
   listenForRequests();
 
   setInterval(() => ensureUpcomingEvents().catch(console.error), 10 * 60 * 1000);
