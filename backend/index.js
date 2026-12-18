@@ -3,6 +3,8 @@ require("dotenv").config();
 
 const app = require("./app.js");
 const Friendship = require("./models/friendship");
+const DailyEvent = require("./models/dailyEvent");
+const { ensureUpcomingEvents } = require("./lib/dailyEvent");
 const Reaction = require("./models/reaction");
 const { connectToDatabase } = require("./db/db.js");
 
@@ -14,9 +16,13 @@ function listenForRequests() {
 }
 
 connectToDatabase().then(async () => {
-  // Do not serve requests until both unique indexes are ready.
-  await Promise.all([Friendship.init(), Reaction.init()]);
+  // Initialize unique indexes before scheduling or serving requests.
+  await Promise.all([Friendship.init(), DailyEvent.init(), Reaction.init()]);
+  await ensureUpcomingEvents();
   listenForRequests();
+
+  setInterval(() => ensureUpcomingEvents().catch(console.error), 10 * 60 * 1000);
+
 }).catch((error) => {
   console.error("Backend startup failed", error);
   process.exit(1);
