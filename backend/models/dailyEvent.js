@@ -19,4 +19,4 @@ const DailyEventSchema = new mongoose.Schema({
   { timestamps: true }
 );
 
-module.exports = DailyEventSchema
+module.exports = mongoose.model("DailyEvent", DailyEventSchema);

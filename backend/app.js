@@ -6,6 +6,7 @@ const usersRouter = require("./routes/users");
 const postsRouter = require("./routes/posts");
 const authenticationRouter = require("./routes/authentication");
 const tokenChecker = require("./middleware/tokenChecker");
+const eventsRouter = require("./routes/dailyEvents");
 
 const path = require('path');
 
@@ -24,6 +25,7 @@ app.use("/users", usersRouter);
 app.use("/posts", tokenChecker, postsRouter);
 app.use("/tokens", authenticationRouter);
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+app.use("/events", tokenChecker, eventsRouter);
 
 // 404 Handler
 app.use((_req, res) => {
