@@ -1,4 +1,5 @@
 const request = require("supertest");
+const { attachPostImages, cleanupPostImages } = require("../fixtures/postImages");
 const JWT = require("jsonwebtoken");
 
 const app = require("../../app");
@@ -38,23 +39,22 @@ describe("/posts", () => {
   });
 
   afterEach(async () => {
+    await cleanupPostImages();
     await User.deleteMany({});
     await Post.deleteMany({});
   });
 
   describe("Create a Poll when valid token is present", () => {
     test("creates a new post with a poll", async () => {
-      const response = await request(app)
+      const response = await attachPostImages(request(app)
         .post("/posts")
         .set("Authorization", `Bearer ${token}`)
-        .send({
-          content: "Very important question",
-          poll: {
-            question: "Do I have tapas?",
-            options: [{ text: "Yes", votes: 0 }, { text: "No", votes: 0 }],
-            voters: [],
-          },
-        });
+        .field("content", "Very important question")
+        .field("poll", JSON.stringify({
+          question: "Do I have tapas?",
+          options: [{ text: "Yes", votes: 0 }, { text: "No", votes: 0 }],
+          voters: [],
+        })));
       
       expect(response.status).toEqual(201)
       const posts = await Post.find();
@@ -65,12 +65,10 @@ describe("/posts", () => {
   });
 
   test("creates a new post without a poll", async () => {
-    const response = await request(app)
+    const response = await attachPostImages(request(app)
       .post("/posts")
       .set("Authorization", `Bearer ${token}`)
-      .send({
-        content: "I love tapas!",
-      });
+      .field("content", "I love tapas!"));
     
     expect(response.status).toEqual(201)
     const posts = await Post.find();
