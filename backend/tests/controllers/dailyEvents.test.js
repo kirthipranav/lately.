@@ -11,6 +11,8 @@ const User = require("../../models/user");
 const DailyEvent = require("../../models/dailyEvent");
 const Post = require("../../models/post");
 const { attachPostImages, cleanupPostImages } = require("../fixtures/postImages");
+const fs = require("node:fs/promises");
+const { privatePostsDir } = require("../../lib/postImageStorage");
 require("../mongodb_helper");
 const { ukDateOf } = require("../../lib/ukTime");
 
@@ -303,6 +305,7 @@ describe("posting during daily events", () => {
 
   beforeAll(async () => {
     await DailyEvent.init();
+    await Post.init();
   });
 
   beforeEach(async () => {
@@ -336,8 +339,17 @@ describe("posting during daily events", () => {
     return DailyEvent.create({ ukDate, opensAt, deadlineAt });
   }
 
-  function insertPost(author, createdAt) {
-    return Post.collection.insertOne({ content: "", author: author._id, createdAt, updatedAt: createdAt });
+  function insertPost(author, event, isLate) {
+    return Post.create({ author: author._id, dailyEvent: event._id, isLate });
+  }
+
+  async function storedImageCount() {
+    try {
+      return (await fs.readdir(privatePostsDir)).length;
+    } catch (err) {
+      if (err.code === "ENOENT") return 0;
+      throw err;
+    }
   }
 
   function getCurrent() {
@@ -368,9 +380,9 @@ describe("posting during daily events", () => {
       expect(response.body.postingStatus).toBe("not_posted");
     });
 
-    test("is on_time for a post made before the deadline", async () => {
+    test("is on_time when the user's post for the event was on time", async () => {
       const event = await createEvent("2030-01-01", -300);
-      await insertPost(alice, new Date(event.opensAt.getTime() + 1000));
+      await insertPost(alice, event, false);
 
       const response = await getCurrent();
 
@@ -378,28 +390,19 @@ describe("posting during daily events", () => {
       expect(response.body.postingStatus).toBe("on_time");
     });
 
-    test("is on_time for a post made exactly at the deadline", async () => {
+    test("is late when the user's post for the event was late", async () => {
       const event = await createEvent("2030-01-01", -300);
-      await insertPost(alice, event.deadlineAt);
-
-      const response = await getCurrent();
-
-      expect(response.body.postingStatus).toBe("on_time");
-    });
-
-    test("is late for a post made one millisecond after the deadline", async () => {
-      const event = await createEvent("2030-01-01", -300);
-      await insertPost(alice, new Date(event.deadlineAt.getTime() + 1));
+      await insertPost(alice, event, true);
 
       const response = await getCurrent();
 
       expect(response.body.postingStatus).toBe("late");
     });
 
-    test("ignores posts made before the current event opened", async () => {
-      await createEvent("2030-01-01", -7200);
-      const current = await createEvent("2030-01-02", -30);
-      await insertPost(alice, new Date(current.opensAt.getTime() - 1));
+    test("ignores posts for the previous event", async () => {
+      const previous = await createEvent("2030-01-01", -7200);
+      await createEvent("2030-01-02", -30);
+      await insertPost(alice, previous, false);
 
       const response = await getCurrent();
 
@@ -408,7 +411,7 @@ describe("posting during daily events", () => {
 
     test("ignores other users' posts", async () => {
       const event = await createEvent("2030-01-01", -30);
-      await insertPost(bob, new Date(event.opensAt.getTime() + 1000));
+      await insertPost(bob, event, false);
 
       const response = await getCurrent();
 
@@ -472,6 +475,72 @@ describe("posting during daily events", () => {
       expect(current.body.event.ukDate).toBe("2030-01-02");
       expect(current.body.state).toBe("active");
       expect(current.body.postingStatus).toBe("on_time");
+    });
+
+    test("links the post to the current event and marks it on time", async () => {
+      const event = await createEvent("2030-01-01", -30);
+
+      const response = await createPost();
+
+      expect(response.statusCode).toBe(201);
+      expect(response.body.dailyEvent).toBe(event.id);
+      expect(response.body.isLate).toBe(false);
+      const saved = await Post.findById(response.body._id);
+      expect(String(saved.dailyEvent)).toBe(event.id);
+      expect(saved.isLate).toBe(false);
+    });
+
+    test("marks a post after the deadline as late", async () => {
+      await createEvent("2030-01-01", -300);
+
+      const response = await createPost();
+
+      expect(response.body.isLate).toBe(true);
+      expect((await Post.findById(response.body._id)).isLate).toBe(true);
+    });
+
+    test("responds with 409 and stores no images for a second post to the same event", async () => {
+      await createEvent("2030-01-01", -30);
+      await createPost();
+      const imagesBefore = await storedImageCount();
+
+      const response = await createPost();
+
+      expect(response.statusCode).toBe(409);
+      expect(response.body.message).toBe("You have already posted for this event.");
+      expect(await Post.countDocuments({ author: alice._id })).toBe(1);
+      expect(await storedImageCount()).toBe(imagesBefore);
+    });
+
+    test("allows one post per event when two requests arrive at once", async () => {
+      await createEvent("2030-01-01", -30);
+      const imagesBefore = await storedImageCount();
+
+      const responses = await Promise.all([createPost(), createPost()]);
+
+      expect(responses.map(response => response.statusCode).sort()).toEqual([201, 409]);
+      expect(await Post.countDocuments({ author: alice._id })).toBe(1);
+      expect(await storedImageCount()).toBe(imagesBefore + 2);
+    });
+
+    test("allows a new post once the next event opens", async () => {
+      const previous = await createEvent("2030-01-01", -7200);
+      await insertPost(alice, previous, false);
+      const current = await createEvent("2030-01-02", -30);
+
+      const response = await createPost();
+
+      expect(response.statusCode).toBe(201);
+      expect(response.body.dailyEvent).toBe(current.id);
+    });
+
+    test("lets different users post to the same event", async () => {
+      const event = await createEvent("2030-01-01", -30);
+      await insertPost(bob, event, false);
+
+      const response = await createPost();
+
+      expect(response.statusCode).toBe(201);
     });
   });
 });

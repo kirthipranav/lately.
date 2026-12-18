@@ -6,6 +6,7 @@ const Friendship = require("./models/friendship");
 const DailyEvent = require("./models/dailyEvent");
 const { ensureUpcomingEvents } = require("./lib/dailyEvent");
 const Reaction = require("./models/reaction");
+const Post = require("./models/post");
 const { connectToDatabase } = require("./db/db.js");
 
 function listenForRequests() {
@@ -17,7 +18,7 @@ function listenForRequests() {
 
 connectToDatabase().then(async () => {
   // Initialize unique indexes before scheduling or serving requests.
-  await Promise.all([Friendship.init(), DailyEvent.init(), Reaction.init()]);
+  await Promise.all([Friendship.init(), DailyEvent.init(), Reaction.init(), Post.init()]);
   await ensureUpcomingEvents();
   listenForRequests();
 

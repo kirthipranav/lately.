@@ -11,7 +11,7 @@ POST /posts (Authorization: Bearer <JWT>, Content-Type: multipart/form-data).
 | caption | Text (maximum 300 characters) | No |
 
 The old content field can be supplied instead of caption for backward compatibility,
-but not alongside it. Response text remains named content until card 19. Do not
+but not alongside it. Response text remains named content. Do not
 encode photos as Base64. Set the multipart Content-Type boundary to match the
 body constructed by the Swift API client.
 Each input and processed image must be at most 5 MiB (10 MiB combined); use

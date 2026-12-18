@@ -6,6 +6,9 @@ const User = require("../models/user");
 const mongoose = require("mongoose");
 const path = require("node:path");
 const imageStorage = require("../lib/postImageStorage");
+const { isLateFor } = require("../lib/dailyEvent");
+
+const DUPLICATE_POST_MESSAGE = "You have already posted for this event.";
 
 
 async function getAllPosts(req, res) {
@@ -36,9 +39,14 @@ async function createPost(req, res) {
       return res.status(401).json({ message: "User not found" });
     }
 
+    const dailyEvent = req.dailyEvent;
+    if (await Post.exists({ author: currentUser._id, dailyEvent: dailyEvent._id })) {
+      return res.status(409).json({ message: DUPLICATE_POST_MESSAGE });
+    }
+
     const body = req.body || {};
     // Accept the new caption field or the old content field, but not both.
-    // Keep the existing response name (content) until card 19.
+    // Keep the existing response name (content).
     if (body.caption !== undefined && body.content !== undefined) {
       return res.status(400).json({ message: "Send caption or content, not both." });
     }
@@ -62,7 +70,12 @@ async function createPost(req, res) {
     const front = await imageStorage.preparePostImage(req.files.frontImage[0]);
     const back = await imageStorage.preparePostImage(req.files.backImage[0]);
 
-    const post = new Post({ content, author: currentUser._id, poll: poll || undefined });
+    const post = new Post({
+      content,
+      author: currentUser._id,
+      dailyEvent: dailyEvent._id,
+      poll: poll || undefined,
+    });
     post.frontImageUrl = imageStorage.newPostImageUrl(post.id, front.extension);
     post.backImageUrl = imageStorage.newPostImageUrl(post.id, back.extension);
     await post.validate();
@@ -80,6 +93,7 @@ async function createPost(req, res) {
     await imageStorage.savePostImage(post.backImageUrl, back.buffer);
     savedImages.push(post.backImageUrl);
 
+    post.isLate = isLateFor(dailyEvent);
     await post.save();
     committed = true;
     return res.status(201).json({
@@ -91,10 +105,15 @@ async function createPost(req, res) {
       author,
       frontImageUrl: post.frontImageUrl,
       backImageUrl: post.backImageUrl,
+      dailyEvent: post.dailyEvent,
+      isLate: post.isLate,
     });
   } catch (err) {
     if (!committed) {
       await Promise.all(savedImages.map(imageStorage.removePostImage));
+    }
+    if (err.code === 11000) {
+      return res.status(409).json({ message: DUPLICATE_POST_MESSAGE });
     }
     if (err.status === 400 || err.name === "ValidationError") {
       return res.status(400).json({ message: err.message });
