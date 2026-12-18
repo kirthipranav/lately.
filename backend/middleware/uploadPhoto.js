@@ -37,9 +37,9 @@ const fileFilter = (req, file, cb) => {
 };
 
 // Builds a middleware that accepts one "image" file up to the given size
-function createImageUpload(maxMegabytes) {
+function createImageUpload(maxMegabytes, uploadStorage = storage) {
   const upload = multer({
-    storage,
+    storage: uploadStorage,
     fileFilter,
     limits: { fileSize: maxMegabytes * 1024 * 1024 },
   });
@@ -63,4 +63,5 @@ function createImageUpload(maxMegabytes) {
 // The default export is still the 5 MB post upload, so existing routes
 // keep working exactly as before.
 module.exports = createImageUpload(5);
-module.exports.avatarUpload = createImageUpload(2);
+// Keep avatar bytes in memory (at most 2 MB) until validated and saved.
+module.exports.avatarUpload = createImageUpload(2, multer.memoryStorage());

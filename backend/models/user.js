@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
+const { DEFAULT_AVATAR_URL } = require("../lib/defaultAvatar");
 
 const UserSchema = new mongoose.Schema({
   email: { type: String, required: [true, "Please enter an email address"] },
@@ -10,11 +11,6 @@ const UserSchema = new mongoose.Schema({
     match: [/^\w+$/, 'Username can only contain letters, numbers, and underscores.']
   },
   password: { type: String, required: [true, "Please enter a password"] },
-  avatar: {
-    type: String,
-    required: [true, "Please choose an avatar"],
-    maxLength: [8, "Avatar must be a single emoji"],
-  },
   displayName: {
     type: String,
     trim: true,
@@ -26,18 +22,13 @@ const UserSchema = new mongoose.Schema({
     maxLength: [160, "Your bio must be 160 characters or fewer"]
   },
   avatarUrl: {
-    type: String
+    type: String,
+    default: DEFAULT_AVATAR_URL
   },
-  followerCount: {
+  tokenVersion: {
     type: Number,
-    default: 0,
-    min: [0, "followerCount cannot be negative"]
+    default: 0
   },
-  followingCount: {
-    type: Number,
-    default: 0,
-    min: [0, "followingCount cannot be negative"]
-  }
 });
 
 UserSchema.pre("save", async function () {

@@ -9,7 +9,7 @@ const TOKEN_LIFETIME_IN_SECS = 7 * 24 * 60 * 60;
  * Learn about JWTs: https://jwt.io/introduction
  * JWTs in 100 Seconds: https://www.youtube.com/watch?v=UBUNrFtufWo
  */
-function generateToken(user_id) {
+function generateToken(user_id, tokenVersion = 0) {
   const issuedAtTime = Math.floor(Date.now() / 1000);
   const expiryTime = issuedAtTime + TOKEN_LIFETIME_IN_SECS;
 
@@ -17,6 +17,7 @@ function generateToken(user_id) {
   // https://datatracker.ietf.org/doc/html/rfc7519#section-4.1
   const claims = {
     sub: user_id,
+    ver: tokenVersion,
     iat: issuedAtTime,
     exp: expiryTime,
   };

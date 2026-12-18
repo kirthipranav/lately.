@@ -1,4 +1,6 @@
+const { DEFAULT_AVATAR_URL } = require("../../lib/defaultAvatar");
 const request = require("supertest");
+const { attachPostImages, cleanupPostImages } = require("../fixtures/postImages");
 const JWT = require("jsonwebtoken");
 
 const Comment = require("../../models/comment");
@@ -31,7 +33,6 @@ describe("/posts", () => {
       email: "post-test@test.com",
       password: "12345678",
       username: "seeduser",
-      avatar: "🙂",
     });
     await user.save();
     await Post.deleteMany({});
@@ -39,24 +40,25 @@ describe("/posts", () => {
   });
 
   afterEach(async () => {
+    await cleanupPostImages();
     await User.deleteMany({});
     await Post.deleteMany({});
   });
 
   describe("POST, when a valid token is present", () => {
     test("responds with a 201", async () => {
-      const response = await request(app)
+      const response = await attachPostImages(request(app)
         .post("/posts")
         .set("Authorization", `Bearer ${token}`)
-        .send({ content: "Hello World!" });
+        .field("content", "Hello World!"));
       expect(response.status).toEqual(201);
     });
 
     test("creates a new post", async () => {
-      await request(app)
+      await attachPostImages(request(app)
         .post("/posts")
         .set("Authorization", `Bearer ${token}`)
-        .send({ content: "Hello World!!" });
+        .field("content", "Hello World!!"));
 
       const posts = await Post.find();
       expect(posts.length).toEqual(1);
@@ -65,10 +67,10 @@ describe("/posts", () => {
 
     test("returns a new token", async () => {
       const testApp = request(app);
-      const response = await testApp
+      const response = await attachPostImages(testApp
         .post("/posts")
         .set("Authorization", `Bearer ${token}`)
-        .send({ content: "hello world" });
+        .field("content", "hello world"));
 
       const newToken = response.body.token;
       const newTokenDecoded = JWT.decode(newToken, process.env.JWT_SECRET);
@@ -83,23 +85,22 @@ describe("/posts", () => {
         email: "bob@email.com",
         password: "12345678",
         username: "bob",
-        avatar: "🙂",
       }).save();
       const bobToken = createToken(bob.id);
 
-      const response = await request(app)
+      const response = await attachPostImages(request(app)
         .post("/posts")
         .set("Authorization", `Bearer ${bobToken}`)
-        .send({ content: "Hello from Bob" });
+        .field("content", "Hello from Bob"));
 
       expect(response.body.author.username).toEqual("bob");
     });
 
     test("returns a createdAt timestamp", async () => {
-      const response = await request(app)
+      const response = await attachPostImages(request(app)
         .post("/posts")
         .set("Authorization", `Bearer ${token}`)
-        .send({ content: "Hello World!" });
+        .field("content", "Hello World!"));
 
       expect(response.body.createdAt).toBeDefined();
       expect(new Date(response.body.createdAt).toString()).not.toEqual(
@@ -109,7 +110,7 @@ describe("/posts", () => {
   });
 
   describe("POST, when content is invalid", () => {
-    test("responds with 400 when content is missing", async () => {
+    test("responds with 400 when both images are missing", async () => {
       const response = await request(app)
         .post("/posts")
         .set("Authorization", `Bearer ${token}`)
@@ -118,39 +119,39 @@ describe("/posts", () => {
       expect(response.status).toEqual(400);
     });
 
-    test("responds with 400 when content is an empty string", async () => {
-      const response = await request(app)
+    test("accepts an empty optional caption", async () => {
+      const response = await attachPostImages(request(app)
         .post("/posts")
         .set("Authorization", `Bearer ${token}`)
-        .send({ content: "" });
+        .field("content", ""));
 
-      expect(response.status).toEqual(400);
+      expect(response.status).toEqual(201);
     });
 
     test("responds with 400 when content exceeds 300 characters", async () => {
-      const response = await request(app)
+      const response = await attachPostImages(request(app)
         .post("/posts")
         .set("Authorization", `Bearer ${token}`)
-        .send({ content: "a".repeat(301) });
+        .field("content", "a".repeat(301)));
 
       expect(response.status).toEqual(400);
     });
 
     test("does not create a post when content is invalid", async () => {
-      await request(app)
+      await attachPostImages(request(app)
         .post("/posts")
         .set("Authorization", `Bearer ${token}`)
-        .send({ content: "" });
+        .field("content", "a".repeat(301)));
 
       const posts = await Post.find();
       expect(posts.length).toEqual(0);
     });
 
     test("accepts content of exactly 300 characters", async () => {
-      const response = await request(app)
+      const response = await attachPostImages(request(app)
         .post("/posts")
         .set("Authorization", `Bearer ${token}`)
-        .send({ content: "a".repeat(300) });
+        .field("content", "a".repeat(300)));
 
       expect(response.status).toEqual(201);
     });
@@ -248,14 +249,13 @@ describe("/posts", () => {
         email: "alice@email.com",
         password: "12345678",
         username: "alice",
-        avatar: "🙂",
       }).save();
       const aliceToken = createToken(alice.id);
 
-      await request(app)
+      await attachPostImages(request(app)
         .post("/posts")
         .set("Authorization", `Bearer ${aliceToken}`)
-        .send({ content: "Hello from Alice" });
+        .field("content", "Hello from Alice"));
 
       const response = await request(app)
         .get("/posts")
@@ -333,7 +333,6 @@ describe("/posts", () => {
         email: "carol@test.com",
         password: "carol-secret-password",
         username: "carol",
-        avatar: "🦁",
         displayName: "Carol Jones",
         avatarUrl: "https://example.com/avatars/carol.png",
       }).save();
@@ -341,6 +340,18 @@ describe("/posts", () => {
 
     afterEach(async () => {
       await Comment.deleteMany({});
+    });
+
+    test("GET includes a placeholder for legacy post and comment authors", async () => {
+      await User.collection.updateOne({ _id: author._id }, { $unset: { avatarUrl: "" } });
+      const post = await Post.create({ content: "Hello", author: author._id });
+      await Comment.create({ content: "Nice", author: author._id, post: post._id });
+      const response = await request(app).get("/posts").set("Authorization", `Bearer ${token}`);
+      expect(response.statusCode).toBe(200);
+      const result = response.body.posts.find(item => item._id === post.id);
+      expect(result.author.avatarUrl).toBe(DEFAULT_AVATAR_URL);
+      expect(result.comments[0].author.avatarUrl).toBe(DEFAULT_AVATAR_URL);
+      expect(result.author).not.toHaveProperty("avatar");
     });
 
     test("GET includes the author's display name and avatar URL", async () => {
@@ -394,10 +405,10 @@ describe("/posts", () => {
     test("POST response includes the author's display name and avatar URL", async () => {
       const carolToken = createToken(author.id);
 
-      const response = await request(app)
+      const response = await attachPostImages(request(app)
         .post("/posts")
         .set("Authorization", `Bearer ${carolToken}`)
-        .send({ content: "Hello from Carol" });
+        .field("content", "Hello from Carol"));
 
       expect(response.body.author.displayName).toEqual("Carol Jones");
       expect(response.body.author.avatarUrl).toEqual(

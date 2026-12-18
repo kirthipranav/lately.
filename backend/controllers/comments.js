@@ -1,3 +1,4 @@
+const { withDefaultAvatar } = require("../lib/defaultAvatar");
 const Comment = require("../models/comment");
 const Post = require("../models/post");
 const { generateToken } = require("../lib/token");
@@ -15,12 +16,12 @@ async function createComment(req, res) {
       post: post._id,
     });
     await comment.save();
-    await comment.populate("author", "username displayName avatar avatarUrl");
+    await comment.populate("author", "username displayName avatarUrl");
 
-    const newToken = generateToken(req.user_id);
+    const newToken = generateToken(req.user_id, req.token_version);
     res.status(201).json({
       message: "Comment created",
-      comment,
+      comment: { ...comment.toJSON(), author: withDefaultAvatar(comment.author) },
       token: newToken,
     });
   } catch (err) {

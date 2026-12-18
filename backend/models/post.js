@@ -5,9 +5,11 @@ const PollSchema = require("./poll")
 // defining the columns of an SQL Database.
 const PostSchema = new mongoose.Schema(
   {
-    content: {type: String, required: true, maxLength: 300}, 
+    content: { type: String, default: "", maxLength: 300 },
     author: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
-    imageUrl: { type: String, default: null },
+    // Nullable for legacy records; POST /posts always supplies both.
+    frontImageUrl: { type: String, default: null },
+    backImageUrl: { type: String, default: null },
 
     // defining the poll object in the postObject
     poll: {type: PollSchema},
