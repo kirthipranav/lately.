@@ -193,52 +193,50 @@ async function updateMe(req, res) {
   }
 }
 
-//Search user function to be called each time search text changes returning all users with a partial match 
+// Find up to 10 username prefix matches, relative to the authenticated viewer.
 async function searchUsers(req, res) {
   try {
-    const searchInput = req.query.username
-    if (! searchInput) {
-      return res.status(400).json({message: "Please enter a search"})
+    const searchInput = req.query.username;
+    if (searchInput === undefined || searchInput === "") {
+      return res.status(400).json({ message: "Please enter a search" });
     }
 
-    //entry validation matching user model
-    if (typeof searchInput !== "string" || !/^\w{1,30}$/.test(searchInput)) {
+    // Only username characters are permitted, so no regex operators can enter
+    // the query. Reject arrays, objects, whitespace and trailing newlines too.
+    if (typeof searchInput !== "string" || searchInput.length > 30 ||
+        searchInput.length < 1 || /[^\w]/.test(searchInput)) {
       return res.status(400).json({ message: "Please enter a valid search input" });
     }
 
-    // finds up to 10 users starting with input, ignoring case, excluding self
     const users = await User.find({
       username: { $regex: "^" + searchInput, $options: "i" },
       _id: { $ne: req.user_id },
     })
-      .select("username displayName avatarUrl")
+      .select("_id username displayName avatarUrl")
+      .sort({ username: 1, _id: 1 })
       .limit(10)
       .lean();
 
-      const usersWithStatus = await Promise.all(
-        users.map(async (user) => ({
-          ...user,
-          avatarUrl: avatarUrlOrDefault(user.avatarUrl),
-          friendshipStatus: await getFriendshipStatus(
-            req.user_id,
-            user._id
-    ),
-  }))
-);
+    // Reuse the profile's relationship contract, including the friendship ID
+    // needed to accept/cancel/remove a relationship without another lookup.
+    const usersWithStatus = await Promise.all(users.map(async user => ({
+      _id: user._id,
+      username: user.username,
+      displayName: user.displayName,
+      avatarUrl: avatarUrlOrDefault(user.avatarUrl),
+      ...await getFriendshipDetails(req.user_id, user._id),
+    })));
 
-    const newToken = generateToken(req.user_id);
-    res.status(200).json({
+    return res.status(200).json({
       users: usersWithStatus,
-      token: newToken,
+      token: generateToken(req.user_id, req.token_version),
     });
-
-    
-    
   } catch (err) {
     console.error(err);
-    res.status(500).json({ message: "Could not search user." });
+    return res.status(500).json({ message: "Could not search user." });
   }
 }
+
 const UsersController = {
   create: create,
   getProfile: getProfile,

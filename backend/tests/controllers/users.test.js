@@ -1078,165 +1078,170 @@ describe("/users", () => {
     });
  
 
-  describe("GET /users/:search ", () => {
+  describe("GET /users/search", () => {
     let viewer;
     let alice;
-    let bob;
     let token;
 
     beforeEach(async () => {
-
-      viewer = await new User({
+      await Friendship.deleteMany({});
+      viewer = await User.create({
         email: "viewer-f@email.com",
         password: "viewer-password",
         username: "viewerf",
-      }).save();
-      alice = await new User({
+      });
+      alice = await User.create({
         email: "alice-f@email.com",
         password: "alice-password",
         username: "alicef",
-       
-      }).save();
-      bob = await new User({
+      });
+      await User.create({
         email: "bob-f@email.com",
         password: "bob-password",
         username: "bobf",
-      }).save();
-
+      });
       token = createToken(viewer.id);
     });
 
-  function searchUsers(searchInput) {
-    return request(app)
-    .get(`/users/search?username=${searchInput}`)
-    .set("Authorization", `Bearer ${token}`)
-    }  
+    afterEach(async () => {
+      await Friendship.deleteMany({});
+    });
 
-  test("returns correct user for partial search", async() => {
-      const response = await searchUsers("ali")
-
-      expect(response.statusCode).toBe(200);
-      const usernames = response.body.users.map((user) => user.username);
-      expect(usernames).toContain("alicef");
-
-    })
-
-    //need to validate + escape input to test 
-
-  test("limits search results to 10 where matching users exceeds limit", async() => {
-    const manyUsers = [];
-    for (let i = 0; i < 20; i++) {
-      manyUsers.push({
-        email: `limit${i}@email.com`,
-        password: "limit-password",
-        username: `limit${i}`,
-      });
+    function searchUsers(searchInput) {
+      return request(app)
+        .get("/users/search")
+        .query({ username: searchInput })
+        .set("Authorization", `Bearer ${token}`);
     }
-    await User.insertMany(manyUsers);
 
-    const response = await searchUsers("limit");
-
-    expect(response.statusCode).toBe(200);
-    expect(response.body.users).toHaveLength(10)
-  })
-
-  test("does not include logged in user in search results", async() => {
-      const response = await searchUsers("viewer")
+    test.each(["ali", "ALI", "AliceF"])("matches username prefixes ignoring case: %s", async search => {
+      const response = await searchUsers(search);
       expect(response.statusCode).toBe(200);
-      expect (response.body.users).toEqual([])
+      expect(response.body.users.map(user => user.username)).toEqual(["alicef"]);
+    });
 
-  })
+    test("returns no matches for a non-prefix search", async () => {
+      const response = await searchUsers("lice");
+      expect(response.statusCode).toBe(200);
+      expect(response.body.users).toEqual([]);
+    });
 
-  test("responds with 400 when no search term is sent", async () => {
-    const response = await request(app)
-      .get("/users/search")
-      .set("Authorization", `Bearer ${token}`);
+    test("limits results to 10 in deterministic username order", async () => {
+      const manyUsers = [];
+      for (let i = 19; i >= 0; i--) {
+        manyUsers.push({
+          email: `limit${i}@email.com`,
+          password: "limit-password",
+          username: `limit${String(i).padStart(2, "0")}`,
+        });
+      }
+      await User.insertMany(manyUsers);
 
-    expect(response.statusCode).toBe(400);
+      const response = await searchUsers("limit");
+      expect(response.statusCode).toBe(200);
+      expect(response.body.users.map(user => user.username)).toEqual(
+        Array.from({ length: 10 }, (_, i) => `limit${String(i).padStart(2, "0")}`)
+      );
+    });
+
+    test("does not include the logged-in user", async () => {
+      const response = await searchUsers("viewer");
+      expect(response.statusCode).toBe(200);
+      expect(response.body.users).toEqual([]);
+    });
+
+    test("responds with 400 when no search term is sent", async () => {
+      const response = await request(app)
+        .get("/users/search")
+        .set("Authorization", `Bearer ${token}`);
+      expect(response.statusCode).toBe(400);
+    });
+
+    test.each(["", "a.*", "a".repeat(31), "ali\n", " ", "a b"])(
+      "rejects invalid username input: %j", async search => {
+        expect((await searchUsers(search)).statusCode).toBe(400);
+      }
+    );
+
+    test.each(["username[$ne]=x", "username=ali&username=bob"])(
+      "rejects object or array query values: %s", async query => {
+        const response = await request(app)
+          .get(`/users/search?${query}`)
+          .set("Authorization", `Bearer ${token}`);
+        expect(response.statusCode).toBe(400);
+      }
+    );
+
+    test("returns only public user and viewer-relative relationship fields", async () => {
+      const response = await searchUsers("ali");
+      expect(response.statusCode).toBe(200);
+      const user = response.body.users[0];
+      expect(user).toMatchObject({ _id: alice.id, username: "alicef" });
+      for (const field of ["email", "password", "avatar", "tokenVersion", "pairKey"]) {
+        expect(user).not.toHaveProperty(field);
+      }
+      expect(JSON.stringify(response.body)).not.toContain(alice.email);
+      expect(JSON.stringify(response.body)).not.toContain(alice.password);
+    });
+
+    test("returns none and a null friendship ID when users are not friends", async () => {
+      const response = await searchUsers("ali");
+      expect(response.statusCode).toBe(200);
+      expect(response.body.users[0]).toMatchObject({
+        friendshipStatus: "none", friendshipId: null,
+      });
+    });
+
+    test.each(["pending_sent", "pending_received", "accepted"])(
+      "returns the correct status and relationship ID for %s", async status => {
+        const incoming = status === "pending_received";
+        const friendship = await Friendship.create({
+          requester: incoming ? alice._id : viewer._id,
+          recipient: incoming ? viewer._id : alice._id,
+          status: status === "accepted" ? "accepted" : "pending",
+        });
+        const response = await searchUsers("ali");
+        expect(response.statusCode).toBe(200);
+        expect(response.body.users[0]).toMatchObject({
+          friendshipStatus: status, friendshipId: friendship.id,
+        });
+      }
+    );
+
+    test("returns a legacy user's default avatar and preserves uploaded avatar URLs", async () => {
+      await User.collection.updateOne({ _id: alice._id }, { $unset: { avatarUrl: "" } });
+      const legacy = await searchUsers("ali");
+      expect(legacy.statusCode).toBe(200);
+      expect(legacy.body.users[0].avatarUrl).toBe(DEFAULT_AVATAR_URL);
+
+      await User.updateOne({ _id: alice._id }, {
+        displayName: "Alice",
+        avatarUrl: "/uploads/alice.png",
+      });
+      const updated = await searchUsers("ali");
+      expect(updated.statusCode).toBe(200);
+      expect(updated.body.users[0]).toMatchObject({
+        displayName: "Alice", avatarUrl: "/uploads/alice.png",
+      });
+    });
+
+    test("preserves a nonzero token version and rejects revoked tokens", async () => {
+      await User.updateOne({ _id: viewer._id }, { tokenVersion: 2 });
+      const revoked = await searchUsers("ali");
+      expect(revoked.statusCode).toBe(401);
+      token = JWT.sign({ sub: viewer.id, ver: 2 }, secret, { expiresIn: "10m" });
+      const response = await searchUsers("ali");
+      expect(response.statusCode).toBe(200);
+      expect(JWT.verify(response.body.token, secret)).toMatchObject({
+        sub: viewer.id, ver: 2,
+      });
+      token = response.body.token;
+      expect((await searchUsers("ali")).statusCode).toBe(200);
+    });
+
+    test("requires authentication", async () => {
+      const response = await request(app).get("/users/search").query({ username: "ali" });
+      expect(response.statusCode).toBe(401);
+    });
   });
-
-  test("never returns the email or password", async () => {
-    const response = await searchUsers("ali");
-
-    const bodyText = JSON.stringify(response.body);
-    expect(bodyText).not.toContain("alice-s@email.com");
-    expect(bodyText).not.toContain("alice-password");
-  });
-
-  test("responds with 400 if characters are not allowed in usernames", async () => {
-    const response = await searchUsers("a.*");
-
-    expect(response.statusCode).toBe(400);
-});
-
-  test("responds with 400 if exceeds cap of 30 characters", async () => {
-    const response = await searchUsers("a".repeat(31));
-
-    expect(response.statusCode).toBe(400);
-});
-
-  test("responds with 400 when the search input is not text", async () => {
-    const response = await request(app)
-      .get("/users/search?username[$ne]=x")
-      .set("Authorization", `Bearer ${token}`);
-
-    expect(response.statusCode).toBe(400);
-  });
-
-  test("returns none when users are not friends", async () => {
-  const response = await searchUsers("ali");
-
-  expect(response.statusCode).toBe(200);
-  expect(response.body.users[0].friendshipStatus)
-    .toBe("none");
-});
-
-test("returns pending_sent for an outgoing request", async () => {
-  await Friendship.create({
-    requester: viewer._id,
-    recipient: alice._id,
-  });
-
-  const response = await searchUsers("ali");
-
-  expect(response.statusCode).toBe(200);
-  expect(response.body.users[0].friendshipStatus)
-    .toBe("pending_sent");
-});
-
-test("returns pending_received for an incoming request", async () => {
-  await Friendship.create({
-    requester: alice._id,
-    recipient: viewer._id,
-  });
-
-  const response = await searchUsers("ali");
-
-  expect(response.statusCode).toBe(200);
-  expect(response.body.users[0].friendshipStatus)
-    .toBe("pending_received");
-});
-
-test("returns accepted when users are friends", async () => {
-  await Friendship.create({
-    requester: viewer._id,
-    recipient: alice._id,
-    status: "accepted",
-  });
-
-  const response = await searchUsers("ali");
-
-  expect(response.statusCode).toBe(200);
-  expect(response.body.users[0].friendshipStatus)
-    .toBe("accepted");
-});
-
-test("returns the default avatar when no picture is uploaded", async () => {
-  const response = await searchUsers("ali");
-
-  expect(response.statusCode).toBe(200);
-  expect(response.body.users[0].avatarUrl)
-    .toBe("/assets/default-avatar.png");
-});
-  })
 });
