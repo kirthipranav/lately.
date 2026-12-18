@@ -460,5 +460,18 @@ describe("posting during daily events", () => {
 
       expect(response.statusCode).toBe(201);
     });
+
+    test("stops counting posts as late for the previous event once the next event opens", async () => {
+      await createEvent("2030-01-01", -7200);
+      await createEvent("2030-01-02", -30);
+
+      const response = await createPost();
+      const current = await getCurrent();
+
+      expect(response.statusCode).toBe(201);
+      expect(current.body.event.ukDate).toBe("2030-01-02");
+      expect(current.body.state).toBe("active");
+      expect(current.body.postingStatus).toBe("on_time");
+    });
   });
 });
