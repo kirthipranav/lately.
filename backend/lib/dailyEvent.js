@@ -1,5 +1,6 @@
 //Create random daily event 
 const DailyEvent = require("../models/dailyEvent");
+const Post = require("../models/post");
 const { ukDateOf, ukTimeToUtc, addDays } = require("./ukTime");
 
 // Read configuration once when starting the server; invalid settings fail fast.
@@ -105,4 +106,14 @@ async function triggerEvent(now = new Date()) {
   );
 }
 
-module.exports = { pickOpensAt, ensureEvent, ensureUpcomingEvents, getCurrentEvent, triggerEvent, readEventConfig };
+async function getPostingStatus(userId, event) {
+  if (!event) return "not_posted";
+  const post = await Post.findOne({ author: userId, createdAt: { $gte: event.opensAt } })
+    .sort({ createdAt: 1 })
+    .select("createdAt")
+    .lean();
+  if (!post) return "not_posted";
+  return post.createdAt <= event.deadlineAt ? "on_time" : "late";
+}
+
+module.exports = { pickOpensAt, ensureEvent, ensureUpcomingEvents, getCurrentEvent, getPostingStatus, triggerEvent, readEventConfig };

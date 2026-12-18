@@ -9,6 +9,8 @@ const JWT = require("jsonwebtoken");
 const app = require("../../app");
 const User = require("../../models/user");
 const DailyEvent = require("../../models/dailyEvent");
+const Post = require("../../models/post");
+const { attachPostImages, cleanupPostImages } = require("../fixtures/postImages");
 require("../mongodb_helper");
 const { ukDateOf } = require("../../lib/ukTime");
 
@@ -290,6 +292,173 @@ describe("/events/current", () => {
         .set("x-dev-secret", "test-dev-secret");
 
       expect(response.statusCode).toBe(401);
+    });
+  });
+});
+
+describe("posting during daily events", () => {
+  let alice;
+  let bob;
+  let aliceToken;
+
+  beforeAll(async () => {
+    await DailyEvent.init();
+  });
+
+  beforeEach(async () => {
+    await User.deleteMany({});
+    await Post.deleteMany({});
+    await DailyEvent.deleteMany({});
+
+    alice = await new User({
+      email: "alice@email.com",
+      password: "alice-password",
+      username: "alice",
+    }).save();
+    bob = await new User({
+      email: "bob@email.com",
+      password: "bob-password",
+      username: "bob",
+    }).save();
+
+    aliceToken = createToken(alice.id);
+  });
+
+  afterEach(async () => {
+    await cleanupPostImages();
+    await Post.deleteMany({});
+    await DailyEvent.deleteMany({});
+  });
+
+  async function createEvent(ukDate, offsetSeconds) {
+    const opensAt = new Date(Date.now() + offsetSeconds * 1000);
+    const deadlineAt = new Date(opensAt.getTime() + 120 * 1000);
+    return DailyEvent.create({ ukDate, opensAt, deadlineAt });
+  }
+
+  function insertPost(author, createdAt) {
+    return Post.collection.insertOne({ content: "", author: author._id, createdAt, updatedAt: createdAt });
+  }
+
+  function getCurrent() {
+    return request(app)
+      .get("/events/current")
+      .set("Authorization", `Bearer ${aliceToken}`);
+  }
+
+  function createPost() {
+    return attachPostImages(request(app)
+      .post("/posts")
+      .set("Authorization", `Bearer ${aliceToken}`)
+      .field("caption", "hello"));
+  }
+
+  describe("GET /events/current postingStatus", () => {
+    test("is not_posted when no event has opened", async () => {
+      const response = await getCurrent();
+
+      expect(response.body.postingStatus).toBe("not_posted");
+    });
+
+    test("is not_posted when the user has not posted for the current event", async () => {
+      await createEvent("2030-01-01", -30);
+
+      const response = await getCurrent();
+
+      expect(response.body.postingStatus).toBe("not_posted");
+    });
+
+    test("is on_time for a post made before the deadline", async () => {
+      const event = await createEvent("2030-01-01", -300);
+      await insertPost(alice, new Date(event.opensAt.getTime() + 1000));
+
+      const response = await getCurrent();
+
+      expect(response.body.state).toBe("late");
+      expect(response.body.postingStatus).toBe("on_time");
+    });
+
+    test("is on_time for a post made exactly at the deadline", async () => {
+      const event = await createEvent("2030-01-01", -300);
+      await insertPost(alice, event.deadlineAt);
+
+      const response = await getCurrent();
+
+      expect(response.body.postingStatus).toBe("on_time");
+    });
+
+    test("is late for a post made one millisecond after the deadline", async () => {
+      const event = await createEvent("2030-01-01", -300);
+      await insertPost(alice, new Date(event.deadlineAt.getTime() + 1));
+
+      const response = await getCurrent();
+
+      expect(response.body.postingStatus).toBe("late");
+    });
+
+    test("ignores posts made before the current event opened", async () => {
+      await createEvent("2030-01-01", -7200);
+      const current = await createEvent("2030-01-02", -30);
+      await insertPost(alice, new Date(current.opensAt.getTime() - 1));
+
+      const response = await getCurrent();
+
+      expect(response.body.postingStatus).toBe("not_posted");
+    });
+
+    test("ignores other users' posts", async () => {
+      const event = await createEvent("2030-01-01", -30);
+      await insertPost(bob, new Date(event.opensAt.getTime() + 1000));
+
+      const response = await getCurrent();
+
+      expect(response.body.postingStatus).toBe("not_posted");
+    });
+  });
+
+  describe("POST /posts", () => {
+    test("responds with 403 and saves nothing when no event has opened", async () => {
+      await createEvent("2030-01-01", 3600);
+
+      const response = await createPost();
+
+      expect(response.statusCode).toBe(403);
+      expect(response.body.message).toBe("No event is open yet");
+      expect(await Post.countDocuments()).toBe(0);
+    });
+
+    test("responds with 403 when there are no events at all", async () => {
+      const response = await createPost();
+
+      expect(response.statusCode).toBe(403);
+      expect(await Post.countDocuments()).toBe(0);
+    });
+
+    test("accepts a post while the event is active and reports it as on_time", async () => {
+      await createEvent("2030-01-01", -30);
+
+      const response = await createPost();
+
+      expect(response.statusCode).toBe(201);
+      expect((await getCurrent()).body.postingStatus).toBe("on_time");
+    });
+
+    test("accepts a late post after the deadline and reports it as late", async () => {
+      await createEvent("2030-01-01", -300);
+
+      const response = await createPost();
+
+      expect(response.statusCode).toBe(201);
+      expect((await getCurrent()).body.postingStatus).toBe("late");
+    });
+
+    test("still accepts late posts when the next event has been scheduled but not opened", async () => {
+      await createEvent("2030-01-01", -300);
+      await createEvent("2030-01-02", 3600);
+
+      const response = await createPost();
+
+      expect(response.statusCode).toBe(201);
     });
   });
 });

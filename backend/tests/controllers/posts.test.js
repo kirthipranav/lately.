@@ -1,6 +1,8 @@
 const { DEFAULT_AVATAR_URL } = require("../../lib/defaultAvatar");
 const request = require("supertest");
 const { attachPostImages, cleanupPostImages } = require("../fixtures/postImages");
+const { openTestEvent } = require("../fixtures/dailyEvents");
+const DailyEvent = require("../../models/dailyEvent");
 const JWT = require("jsonwebtoken");
 
 const Comment = require("../../models/comment");
@@ -36,6 +38,7 @@ describe("/posts", () => {
     });
     await user.save();
     await Post.deleteMany({});
+    await openTestEvent();
     token = createToken(user.id);
   });
 
@@ -43,6 +46,7 @@ describe("/posts", () => {
     await cleanupPostImages();
     await User.deleteMany({});
     await Post.deleteMany({});
+    await DailyEvent.deleteMany({});
   });
 
   describe("POST, when a valid token is present", () => {

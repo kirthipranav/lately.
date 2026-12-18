@@ -1,5 +1,7 @@
 const request = require("supertest");
 const { attachPostImages, cleanupPostImages } = require("../fixtures/postImages");
+const { openTestEvent } = require("../fixtures/dailyEvents");
+const DailyEvent = require("../../models/dailyEvent");
 const JWT = require("jsonwebtoken");
 
 const app = require("../../app");
@@ -35,6 +37,7 @@ describe("/posts", () => {
     });
     await user.save();
     await Post.deleteMany({});
+    await openTestEvent();
     token = createToken(user.id);
   });
 
@@ -42,6 +45,7 @@ describe("/posts", () => {
     await cleanupPostImages();
     await User.deleteMany({});
     await Post.deleteMany({});
+    await DailyEvent.deleteMany({});
   });
 
   describe("Create a Poll when valid token is present", () => {

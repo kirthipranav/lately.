@@ -8,6 +8,8 @@ const { generateToken, decodeToken } = require("../../lib/token");
 const storage = require("../../lib/postImageStorage");
 const images = require("../fixtures/imageBuffers");
 const { attachPostImages, cleanupPostImages } = require("../fixtures/postImages");
+const { openTestEvent } = require("../fixtures/dailyEvents");
+const DailyEvent = require("../../models/dailyEvent");
 
 require("../mongodb_helper");
 
@@ -25,6 +27,10 @@ describe("POST /posts with dual-image uploads", () => {
     otherToken = generateToken(other._id, other.tokenVersion);
   });
 
+  beforeEach(async () => {
+    await openTestEvent();
+  });
+
   afterEach(async () => {
     jest.restoreAllMocks();
     await cleanupPostImages();
@@ -33,6 +39,7 @@ describe("POST /posts with dual-image uploads", () => {
 
   afterAll(async () => {
     await User.deleteMany({});
+    await DailyEvent.deleteMany({});
   });
 
   const postRequest = () => request(app).post("/posts").set("Authorization", `Bearer ${token}`);
