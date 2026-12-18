@@ -1,4 +1,5 @@
-const { DEFAULT_AVATAR_URL, avatarUrlOrDefault, withPostAvatars } = require("../lib/defaultAvatar");
+const { DEFAULT_AVATAR_URL, avatarUrlOrDefault } = require("../lib/defaultAvatar");
+const { withPostInteractions } = require("../lib/postInteractions");
 const User = require("../models/user");
 const { generateToken } = require("../lib/token");
 const Post = require("../models/post");
@@ -87,17 +88,12 @@ async function getPosts(req, res) {
     const posts = await Post.find({ author: user._id })
       .sort({ createdAt: -1 })
       .populate("author", "username displayName avatarUrl")
-      .populate({
-        path: "comments",
-        populate: { path: "author", select: "username displayName avatarUrl" },
-      })
-  
       .lean();
 
 
     const newToken = generateToken(req.user_id, req.token_version);
     res.status(200).json({
-      posts: posts.map(withPostAvatars),
+      posts: await withPostInteractions(posts, req.user_id),
       token: newToken,
       user_id: req.user_id,
     });

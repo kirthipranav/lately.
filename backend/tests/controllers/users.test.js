@@ -400,7 +400,7 @@ describe("/users", () => {
       expect(response.body.posts[0].author.username).toEqual("alice");
     });
 
-    test("includes each post's comments with their authors", async () => {
+    test("includes the owner's post comments with their authors", async () => {
       const post = await new Post({
         content: "Alice one",
         author: alice._id,
@@ -411,7 +411,8 @@ describe("/users", () => {
         post: post._id,
       }).save();
 
-      const response = await getPosts("alice");
+      const response = await request(app).get("/users/alice/posts")
+        .set("Authorization", `Bearer ${createToken(alice.id)}`);
 
       const comments = response.body.posts[0].comments;
       expect(comments).toHaveLength(1);
