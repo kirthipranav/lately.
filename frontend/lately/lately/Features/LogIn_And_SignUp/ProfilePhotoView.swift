@@ -3,10 +3,8 @@ import PhotosUI
 import UIKit
 
 struct ProfilePhotoView: View {
-    
-    @State private var showPhotoOptions = false
+
     @State private var showPhotoLibrary = false
-    @State private var showCamera = false
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var profileImage: UIImage?
     
@@ -57,40 +55,24 @@ struct ProfilePhotoView: View {
                             } else {
                                 Image("DefaultProfilePicture")
                                     .resizable()
-                                    .scaledToFit()
+                                    .scaledToFill()
                             }
                         }
-                        .frame(width: 275, height: 275)
+                        .frame(width: 250, height: 250)
+                        .clipShape(Circle())
 
                         // Camera button
                         Button {
-                            showPhotoOptions = true
+                            showPhotoLibrary = true
                         } label: {
                             Image(systemName: "camera.fill")
-                                .font(.system(size: 30))
+                                .font(.system(size: 35))
                                 .foregroundStyle(Theme.Colors.onAccent)
                                 .padding(12)
                                 .background(Theme.Colors.onAccent2, in: Circle())
                         }
-                        .offset(x: 190, y: 190)
-                        .confirmationDialog(
-                            "",
-                            isPresented: $showPhotoOptions,
-                            titleVisibility: .hidden
-                        ) {
-                            Button("Take Photo") {
-                                showCamera = true
-                            }
-
-                            Button("Choose from Library") {
-                                showPhotoLibrary = true
-                            }
-                        }
+                        .offset(x: 180, y: 190)
                     }
-
-                    Text("Add a profile photo")
-                        .font(.system(size: 20, weight: .bold, design: .rounded))
-                        .foregroundStyle(Theme.Colors.textPrimary)
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -123,7 +105,7 @@ struct ProfilePhotoView: View {
                 }
             }
             .padding(.horizontal, Theme.Spacing.l)
-            .padding(.top, 600)
+            .padding(.top, 575)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.Colors.background.ignoresSafeArea())
@@ -142,9 +124,6 @@ struct ProfilePhotoView: View {
 
                 profileImage = image
             }
-        }
-        .sheet(isPresented: $showCamera) {
-            CameraPicker(image: $profileImage)
         }
     }
 }
