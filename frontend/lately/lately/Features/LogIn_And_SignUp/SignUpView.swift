@@ -171,7 +171,11 @@ struct SignUpView: View {
         .toolbar(.hidden, for: .navigationBar)
         
         .navigationDestination(isPresented: $showProfilePhotoPage) {
-            ProfilePhotoView()
+            ProfilePhotoView(
+                username: username,
+                email: email,
+                password: password
+            )
         }
 
     }

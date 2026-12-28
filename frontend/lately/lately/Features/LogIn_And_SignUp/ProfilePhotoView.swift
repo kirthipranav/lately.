@@ -3,6 +3,11 @@ import PhotosUI
 import UIKit
 
 struct ProfilePhotoView: View {
+    
+    // Registration details received from SignUpView
+    let username: String
+    let email: String
+    let password: String
 
     @State private var showPhotoLibrary = false
     @State private var selectedPhoto: PhotosPickerItem?
@@ -35,7 +40,7 @@ struct ProfilePhotoView: View {
                         .foregroundStyle(Theme.Colors.textPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     
-                    Text("A photo helps your friends find you.\nYou can always add one later.")
+                    Text("Press the camera icon to add a profile picture, or continue and add one later.")
                         .font(.system(size: 20, design: .rounded))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .foregroundStyle(Theme.Colors.textSecondary)
@@ -58,7 +63,7 @@ struct ProfilePhotoView: View {
                                     .scaledToFill()
                             }
                         }
-                        .frame(width: 250, height: 250)
+                        .frame(width: 280, height: 280)
                         .clipShape(Circle())
 
                         // Camera button
@@ -66,13 +71,14 @@ struct ProfilePhotoView: View {
                             showPhotoLibrary = true
                         } label: {
                             Image(systemName: "camera.fill")
-                                .font(.system(size: 35))
+                                .font(.system(size: 40))
                                 .foregroundStyle(Theme.Colors.onAccent)
                                 .padding(12)
                                 .background(Theme.Colors.onAccent2, in: Circle())
                         }
-                        .offset(x: 180, y: 190)
+                        .offset(x: 200, y: 200)
                     }
+                    .padding(.top, 18)
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -82,7 +88,7 @@ struct ProfilePhotoView: View {
             // Continue button and Skip link
             VStack(spacing: Theme.Spacing.l) {
                 Button {
-                    // Profile photo action goes here
+                    // Profile creation functionaility goes here
                 } label: {
                     HStack {
                         Spacer()
@@ -95,17 +101,9 @@ struct ProfilePhotoView: View {
                 }
                 .buttonStyle(.glassProminent)
                 .tint(Theme.Colors.onAccent2)
-                
-                NavigationLink {
-                    WelcomeView()
-                } label: {
-                    Text("Skip for now")
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                        .font(.system(size: 15, design: .rounded))
-                }
             }
             .padding(.horizontal, Theme.Spacing.l)
-            .padding(.top, 575)
+            .padding(.top, 600)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.Colors.background.ignoresSafeArea())
@@ -128,7 +126,10 @@ struct ProfilePhotoView: View {
     }
 }
 
-
 #Preview {
-    ProfilePhotoView()
+    ProfilePhotoView(
+        username: "testuser",
+        email: "test@example.com",
+        password: "password123"
+    )
 }
