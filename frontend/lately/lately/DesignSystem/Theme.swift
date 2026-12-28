@@ -9,19 +9,20 @@ enum Theme {
         static let border = Color("BrandBorder")
         static let accent = Color("BrandAccent")
         static let onAccent = Color("BrandOnAccent")
+        static let onAccent2 = Color("BrandOnAccent2")
     }
 
     enum Spacing {
         static let xs: CGFloat = 4
         static let s: CGFloat = 8
-        static let m: CGFloat = 16
+        static let m: CGFloat = 18
         static let l: CGFloat = 24
         static let xl: CGFloat = 32
     }
 
     enum Radius {
-        static let card: CGFloat = 20
-        static let field: CGFloat = 14
+        static let card: CGFloat = 16
+        static let field: CGFloat = 16
     }
 
     // Text styles (not fixed sizes), so they scale with the user's text size setting.
